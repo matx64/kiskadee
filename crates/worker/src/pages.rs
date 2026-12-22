@@ -18,7 +18,7 @@ use crate::{
 
 const MAX_FORM: usize = 1024;
 const PUBLIC_AGE: i64 = 60;
-const POLICY: &str = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 thread_local! {
     static PUBLIC: RefCell<Option<(i64, Html)>> = const { RefCell::new(None) };

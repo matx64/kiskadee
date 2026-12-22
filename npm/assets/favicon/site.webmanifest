@@ -1,7 +1,10 @@
 {
+  "id": "/",
   "name": "Kiskadee",
   "short_name": "Kiskadee",
+  "description": "Uptime checks, pings and alerts",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#FFCB05",
   "theme_color": "#FFCB05",

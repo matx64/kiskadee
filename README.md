@@ -20,7 +20,7 @@ It runs on your own Cloudflare account, and the free plan covers up to 40 sites.
 - **Jobs.** Your backup or cron job calls a URL when it finishes. You get an alert if the call is late or reports a failure.
 - **Domains.** You get an alert 30 and 7 days before a domain expires.
 - **Alerts.** You get one message when something goes down, a reminder every 6 hours, and one when it recovers. You can mute them during maintenance.
-- **Web pages.** A private dashboard shows uptime and past incidents. You can also publish a status page.
+- **Web pages.** A private dashboard shows uptime and past incidents. You can install it on your phone. You can also publish a status page.
 
 ## Setup
 

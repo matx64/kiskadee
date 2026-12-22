@@ -54,7 +54,7 @@ impl State {
     }
 }
 
-fn document(title: &str, down: bool, refresh: bool, body: Html) -> Html {
+fn document(title: &str, down: bool, refresh: bool, installable: bool, body: Html) -> Html {
     let icon = if down {
         "/favicon/favicon-down.svg"
     } else {
@@ -70,8 +70,12 @@ fn document(title: &str, down: bool, refresh: bool, body: Html) -> Html {
                 title { (title) }
                 link rel="icon" href=(icon) type="image/svg+xml";
                 link rel="apple-touch-icon" href="/favicon/apple-touch-icon.png";
-                link rel="manifest" href="/favicon/site.webmanifest";
-                meta name="theme-color" content="#FFCB05";
+                @if installable {
+                    link rel="manifest" href="/favicon/site.webmanifest";
+                    script src="/js/app.js" defer {}
+                }
+                meta name="theme-color" content="#FFCB05" media="(prefers-color-scheme: light)";
+                meta name="theme-color" content="#211F18" media="(prefers-color-scheme: dark)";
                 link rel="stylesheet" href="/css/fonts.css";
                 link rel="stylesheet" href="/css/tokens.css";
                 link rel="stylesheet" href="/css/kiskadee.css";
@@ -107,7 +111,7 @@ fn app(title: &str, tab: Tab, overview: &Overview, body: Html) -> Html {
         main.kk-page { (body) }
     };
     let refresh = matches!(tab, Tab::Monitors | Tab::Incidents);
-    document(&format!("{title} | Kiskadee"), down, refresh, page)
+    document(&format!("{title} | Kiskadee"), down, refresh, true, page)
 }
 
 fn status(state: State) -> Html {
@@ -663,7 +667,7 @@ pub fn status_page(page: &StatusPage, config: &Config, overview: &Overview) -> H
             a href="https://github.com/matx64/kiskadee" { "Kiskadee" } "."
         }
     };
-    document(&page.title, !down.is_empty(), true, body)
+    document(&page.title, !down.is_empty(), true, false, body)
 }
 
 pub fn login(failed: bool) -> Html {
@@ -688,7 +692,7 @@ pub fn login(failed: bool) -> Html {
             }
         }
     };
-    document("Sign in | Kiskadee", false, false, body)
+    document("Sign in | Kiskadee", false, false, true, body)
 }
 
 pub fn missing_key() -> Html {
@@ -699,7 +703,7 @@ pub fn missing_key() -> Html {
             pre.app-code { "openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put KISKADEE_KEY" }
         }
     };
-    document("Setup | Kiskadee", false, false, body)
+    document("Setup | Kiskadee", false, false, false, body)
 }
 
 pub fn not_found(overview: &Overview) -> Html {

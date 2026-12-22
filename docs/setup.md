@@ -114,6 +114,10 @@ routes = [{ pattern = "monitor.example.com", custom_domain = true }]
 
 The ping URLs of your jobs change to the new address, so update your jobs too.
 
+## Install the dashboard as an app
+
+The dashboard can be an app on your phone or computer. Open it in the browser and choose **Install app** or **Add to Home screen** in the menu. On an iPhone or iPad, that option is in the share menu. The app needs a connection to show your monitors, and alerts still arrive through your channels.
+
 ## Sign in without a browser
 
 On a server or in CI, set `CLOUDFLARE_API_TOKEN` instead of using `wrangler login`. Create the token in the [Cloudflare dashboard](https://dash.cloudflare.com/profile/api-tokens) from the "Edit Cloudflare Workers" template and add the D1 Edit permission.
