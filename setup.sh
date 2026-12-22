@@ -35,7 +35,7 @@ const CHANNELS = {
     label: "Discord",
     secret: "DISCORD_WEBHOOK_URL",
     help: "In the settings of the Discord channel, open Integrations > Webhooks, create one and copy its URL.",
-    url: /^https:\/\/([a-z]+\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/,
+    url: /^https:\/\/([a-z]+\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+(\?thread_id=\d+)?$/,
   },
   slack: {
     label: "Slack",
@@ -515,12 +515,18 @@ async function completeSecrets(secrets, deployed) {
         !secrets[secret] &&
         !deployed?.includes(secret),
     )
-    .map(([, { secret }]) => secret);
+    .map(([, channel]) => channel);
   if (missing.length > 0 && !terminal) {
-    stop(`Add ${missing.join(" and ")} to ${path.resolve(".env")}, then run this again.`);
+    stop(`Add ${missing.map(({ secret }) => secret).join(" and ")} to ${path.resolve(".env")}, then run this again.`);
   }
-  for (const name of missing) {
-    while (!secrets[name]) secrets[name] = ask(`${name} (hidden):`, { secret: true });
+  for (const channel of missing) {
+    if (channel.url) {
+      say(`\n${channel.label}`);
+      askWebhook(channel, secrets);
+    }
+    while (!secrets[channel.secret]) {
+      secrets[channel.secret] = ask(`${channel.secret} (hidden):`, { secret: true });
+    }
   }
   if (secrets.KISKADEE_KEY && secrets.KISKADEE_KEY.length < 32) {
     stop("KISKADEE_KEY needs at least 32 characters. Leave it empty in .env to generate one.");
