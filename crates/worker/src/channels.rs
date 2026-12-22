@@ -16,12 +16,11 @@ use serde_json::{Value, json};
 use url::Url;
 use worker::{Date, Delay, Env, Fetch, Headers, Method, Request, RequestInit, RequestRedirect};
 
-use crate::probe::{USER_AGENT, read_up_to};
+use crate::probe::USER_AGENT;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_DISCORD: usize = 1900;
+const MAX_DISCORD: usize = 1800;
 const DISCORD_NO_PREVIEWS: u32 = 1 << 2;
-const MAX_ANSWER: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Channel {
@@ -157,7 +156,7 @@ async fn send_discord(env: &Env, message: &Message, key: &str) -> Result<(), Str
         "allowed_mentions": { "parse": [] },
         "flags": DISCORD_NO_PREVIEWS,
     });
-    post(&url, &payload, key).await.map_err(Failure::explain)
+    post(&url, &payload, key).await
 }
 
 async fn send_slack(env: &Env, message: &Message, key: &str) -> Result<(), String> {
@@ -173,53 +172,27 @@ async fn send_slack(env: &Env, message: &Message, key: &str) -> Result<(), Strin
         "unfurl_media": false,
     });
     let url = webhook_url(env, "SLACK_WEBHOOK_URL")?;
-    post(&url, &payload, key).await.map_err(Failure::explain)
+    post(&url, &payload, key).await
 }
 
 async fn send_webhook(env: &Env, message: &Message, key: &str) -> Result<(), String> {
     let payload = json!({ "title": message.subject, "message": message.body });
     let url = webhook_url(env, "WEBHOOK_URL")?;
-    post(&url, &payload, key)
-        .await
-        .map_err(|failure| failure.reason)
+    post(&url, &payload, key).await
 }
 
 fn escape_markdown(text: &str) -> String {
-    let lines = text.split('\n').map(|line| {
-        if line.starts_with("http") {
-            return line.to_owned();
-        }
-        let mut escaped = String::with_capacity(line.len());
-        for letter in line.chars() {
-            if matches!(letter, '\\' | '*' | '_' | '~' | '`' | '|') {
+    let mut escaped = String::with_capacity(text.len());
+    for word in text.split_inclusive([' ', '\n']) {
+        let is_url = word.starts_with("http://") || word.starts_with("https://");
+        for letter in word.chars() {
+            if !is_url && matches!(letter, '\\' | '*' | '_' | '~' | '`' | '|') {
                 escaped.push('\\');
             }
             escaped.push(letter);
         }
-        escaped
-    });
-    lines.collect::<Vec<_>>().join("\n")
-}
-
-struct Failure {
-    reason: String,
-    answer: String,
-}
-
-impl Failure {
-    fn new(reason: String) -> Self {
-        Self {
-            reason,
-            answer: String::new(),
-        }
     }
-
-    fn explain(self) -> String {
-        match self.answer.trim() {
-            "" => self.reason,
-            answer => format!("{}: {answer}", self.reason),
-        }
-    }
+    escaped
 }
 
 fn webhook_url(env: &Env, name: &str) -> Result<Url, String> {
@@ -229,7 +202,7 @@ fn webhook_url(env: &Env, name: &str) -> Result<Url, String> {
         .ok_or_else(|| format!("{name} isn't a URL"))
 }
 
-async fn post(url: &Url, payload: &Value, key: &str) -> Result<(), Failure> {
+async fn post(url: &Url, payload: &Value, key: &str) -> Result<(), String> {
     let request = || {
         let headers = Headers::new();
         headers.set("content-type", "application/json")?;
@@ -242,23 +215,15 @@ async fn post(url: &Url, payload: &Value, key: &str) -> Result<(), Failure> {
             .with_body(Some(payload.to_string().into()));
         Request::new_with_init(url.as_str(), &init)
     };
-    let request = request().map_err(|_| Failure::new("the webhook URL isn't valid".to_owned()))?;
-    let mut response = Fetch::Request(request)
+    let request = request().map_err(|_| "the webhook URL isn't valid".to_owned())?;
+    let response = Fetch::Request(request)
         .send()
         .await
-        .map_err(|_| Failure::new("couldn't connect to the webhook".to_owned()))?;
-    let status = response.status_code();
-    if (200..300).contains(&status) {
-        return Ok(());
+        .map_err(|_| "couldn't connect to the webhook".to_owned())?;
+    match response.status_code() {
+        200..300 => Ok(()),
+        status => Err(format!("returned {status}")),
     }
-    let answer = match response.stream() {
-        Ok(stream) => read_up_to(stream, MAX_ANSWER).await.unwrap_or_default(),
-        Err(_) => Vec::new(),
-    };
-    Err(Failure {
-        reason: format!("returned {status}"),
-        answer: String::from_utf8_lossy(&answer).into_owned(),
-    })
 }
 
 fn secret(env: &Env, name: &str) -> Result<String, String> {
