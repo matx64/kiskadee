@@ -30,6 +30,7 @@ pub struct Config {
     pub status_page: Option<StatusPage>,
     pub sites: Vec<Site>,
     pub jobs: Vec<Job>,
+    pub domains: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -100,6 +101,8 @@ struct RawConfig {
     slack: Option<Webhook>,
     webhook: Option<Webhook>,
     status_page: Option<StatusPage>,
+    #[serde(default)]
+    domains: Vec<String>,
     #[serde(default)]
     site: Vec<RawSite>,
     #[serde(default)]
@@ -217,7 +220,19 @@ impl RawConfig {
             }
         };
 
+        let mut domains = Vec::new();
+        for text in &self.domains {
+            let name = domain(text).ok_or_else(|| {
+                format!("domains: \"{text}\" is not a domain like \"example.com\"")
+            })?;
+            if domains.contains(&name) {
+                return Err(format!("domains: \"{text}\" is listed twice"));
+            }
+            domains.push(name);
+        }
+
         Ok(Config {
+            domains,
             remind_every,
             telegram: self.telegram,
             email: self.email,
@@ -337,6 +352,15 @@ fn name(name: Option<String>, id: &str) -> Result<String, String> {
     }
 }
 
+fn domain(text: &str) -> Option<String> {
+    let url = Url::parse(&format!("https://{text}/")).ok()?;
+    let name = url.domain()?.to_owned();
+    let bare = url.as_str() == format!("https://{name}/");
+    let parts = name.split('.').collect::<Vec<_>>();
+    let valid = parts.len() >= 2 && !parts.contains(&"") && parts[0] != "www";
+    (bare && valid).then_some(name)
+}
+
 fn timezone(name: &str) -> Result<TimeZone, String> {
     TimeZone::get(name).map_err(|_| format!("timezone: unknown name \"{name}\""))
 }
@@ -398,6 +422,14 @@ mod tests {
             (
                 format!("timezone = \"Mars\"\n{TELEGRAM}{SITE}"),
                 "unknown name \"Mars\"",
+            ),
+            (
+                format!("domains = [\"https://example.com\"]\n{TELEGRAM}{SITE}"),
+                "is not a domain like",
+            ),
+            (
+                format!("domains = [\"example.com/page\"]\n{TELEGRAM}{SITE}"),
+                "is not a domain like",
             ),
             (
                 format!("{TELEGRAM}{SITE}public = true\n"),
