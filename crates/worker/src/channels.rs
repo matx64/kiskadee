@@ -12,7 +12,7 @@ use kiskadee_core::{
     message::Message,
 };
 use resend_rs::{ConfigBuilder, Resend, types::CreateEmailBaseOptions};
-use worker::{Delay, Env};
+use worker::{Date, Delay, Env};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -55,6 +55,28 @@ impl Channel {
             Either::Right(_) => Err("timed out".to_owned()),
         }
     }
+}
+
+pub struct TestResult {
+    pub channel: Channel,
+    pub error: Option<String>,
+}
+
+pub async fn send_test(env: &Env, config: &Config) -> Vec<TestResult> {
+    let message = Message {
+        subject: "Kiskadee test alert".to_owned(),
+        body: "Kiskadee test alert\nIf you can read this, alerts work.".to_owned(),
+    };
+    let key = format!("kiskadee-test-{}", Date::now().as_millis());
+    let mut results = Vec::new();
+    for channel in Channel::enabled(config) {
+        let result = channel.send(env, config, &message, &key).await;
+        results.push(TestResult {
+            channel,
+            error: result.err(),
+        });
+    }
+    results
 }
 
 async fn send_telegram(env: &Env, telegram: &Telegram, message: &Message) -> Result<(), String> {

@@ -1,9 +1,13 @@
 mod channels;
+mod overview;
+mod pages;
 mod probe;
 mod routes;
 mod run;
+mod session;
 mod settings;
 mod store;
+mod views;
 
 use wasm_bindgen::prelude::*;
 use worker::*;

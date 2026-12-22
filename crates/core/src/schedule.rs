@@ -56,17 +56,34 @@ pub struct JobRules {
 }
 
 impl JobRules {
+    pub fn due(&self, pings: &Pings) -> Option<i64> {
+        let last_ok = pings.last_ok_at.unwrap_or(pings.created_at);
+        self.schedule.next_after(match self.schedule {
+            Schedule::Every(_) => last_ok,
+            Schedule::Cron { .. } => last_ok + EARLY,
+        })
+    }
+
+    fn unfinished(&self, pings: &Pings) -> Option<(i64, i64)> {
+        let started_at = pings.started_at?;
+        let max_runtime = self.max_runtime?;
+        pings
+            .last_ok_at
+            .is_none_or(|finished_at| started_at > finished_at)
+            .then_some((started_at, max_runtime))
+    }
+
+    pub fn is_late(&self, pings: &Pings, now: i64) -> bool {
+        let running = self
+            .unfinished(pings)
+            .is_some_and(|(started_at, max_runtime)| now <= started_at + max_runtime);
+        !running && self.due(pings).is_some_and(|due| now > due)
+    }
+
     pub fn check(&self, pings: &Pings, now: i64) -> Option<Result<(), String>> {
         let last_ok = pings.last_ok_at.unwrap_or(pings.created_at);
 
-        let after = match self.schedule {
-            Schedule::Every(_) => last_ok,
-            Schedule::Cron { .. } => last_ok + EARLY,
-        };
-        let deadline = self
-            .schedule
-            .next_after(after)
-            .map_or(i64::MAX, |due| due + self.grace);
+        let deadline = self.due(pings).map_or(i64::MAX, |due| due + self.grace);
         let late = || Err("didn't report on time".to_owned());
 
         if let Some(failed_at) = pings.failed_at
@@ -78,11 +95,7 @@ impl JobRules {
             }));
         }
 
-        if let (Some(started_at), Some(max_runtime)) = (pings.started_at, self.max_runtime)
-            && pings
-                .last_ok_at
-                .is_none_or(|finished_at| started_at > finished_at)
-        {
+        if let Some((started_at, max_runtime)) = self.unfinished(pings) {
             if now > started_at + max_runtime {
                 return Some(Err("started but didn't finish in time".to_owned()));
             }

@@ -24,6 +24,7 @@ pub struct Config {
     pub remind_every: Option<i64>,
     pub telegram: Option<Telegram>,
     pub email: Option<Email>,
+    pub status_page: Option<StatusPage>,
     pub sites: Vec<Site>,
     pub jobs: Vec<Job>,
 }
@@ -48,6 +49,17 @@ pub struct Email {
     pub to: Vec<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusPage {
+    #[serde(default = "default_title")]
+    pub title: String,
+}
+
+fn default_title() -> String {
+    "Status".to_owned()
+}
+
 #[derive(Debug, Clone)]
 pub struct Site {
     pub id: String,
@@ -57,13 +69,16 @@ pub struct Site {
     pub contains: Option<String>,
     pub timeout: i64,
     pub failures: u32,
+    pub public: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct Job {
     pub id: String,
     pub name: String,
+    pub description: String,
     pub rules: JobRules,
+    pub public: bool,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +89,7 @@ struct RawConfig {
     max_sites: Option<usize>,
     telegram: Option<Telegram>,
     email: Option<Email>,
+    status_page: Option<StatusPage>,
     #[serde(default)]
     site: Vec<RawSite>,
     #[serde(default)]
@@ -97,6 +113,8 @@ struct RawSite {
     contains: Option<String>,
     timeout: Option<String>,
     failures: Option<u32>,
+    #[serde(default)]
+    public: bool,
 }
 
 #[derive(Deserialize)]
@@ -109,6 +127,8 @@ struct RawJob {
     timezone: Option<String>,
     grace: Option<String>,
     max_runtime: Option<String>,
+    #[serde(default)]
+    public: bool,
 }
 
 impl Config {
@@ -128,6 +148,11 @@ impl RawConfig {
         }
         if self.site.is_empty() && self.job.is_empty() {
             return Err("add at least one [[site]] or [[job]]".to_owned());
+        }
+        let any_public =
+            self.site.iter().any(|site| site.public) || self.job.iter().any(|job| job.public);
+        if any_public != self.status_page.is_some() {
+            return Err("a status page needs a [status_page] section and `public = true` on each site or job it shows".to_owned());
         }
         let max_sites = self.max_sites.unwrap_or(DEFAULT_MAX_SITES);
         if self.site.len() > max_sites {
@@ -174,6 +199,7 @@ impl RawConfig {
             remind_every,
             telegram: self.telegram,
             email: self.email,
+            status_page: self.status_page,
             sites: self
                 .site
                 .into_iter()
@@ -222,12 +248,18 @@ impl RawSite {
             contains: self.contains,
             timeout,
             failures,
+            public: self.public,
         })
     }
 }
 
 impl RawJob {
     fn validate(self, default_timezone: &TimeZone) -> Result<Job, String> {
+        let description = match (&self.every, &self.cron) {
+            (Some(every), _) => format!("Job, every {every}"),
+            (_, Some(cron)) => format!("Job, cron {cron}"),
+            _ => String::new(),
+        };
         let schedule = match (self.every, self.cron) {
             (Some(every), None) => {
                 if self.timezone.is_some() {
@@ -260,6 +292,8 @@ impl RawJob {
                 grace,
                 max_runtime,
             },
+            description,
+            public: self.public,
         })
     }
 }
@@ -335,6 +369,10 @@ mod tests {
             (
                 format!("timezone = \"Mars\"\n{TELEGRAM}{SITE}"),
                 "unknown name \"Mars\"",
+            ),
+            (
+                format!("{TELEGRAM}{SITE}public = true\n"),
+                "needs a [status_page] section",
             ),
             (
                 TELEGRAM.to_owned()

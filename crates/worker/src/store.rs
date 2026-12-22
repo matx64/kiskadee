@@ -110,6 +110,26 @@ pub struct Pending {
     pub error: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub struct OutageRow {
+    pub monitor_id: String,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IncidentRow {
+    pub monitor_id: String,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub reason: String,
+}
+
+pub struct LastRun {
+    pub finished_at: i64,
+    pub responses: HashMap<String, i64>,
+}
+
 pub enum Ping<'a> {
     Ok,
     Start,
@@ -137,24 +157,76 @@ impl Store {
         Ok(started.is_some())
     }
 
-    pub async fn finish_run(&self, lease_until: i64, succeeded_at: Option<i64>) -> Result<()> {
+    pub async fn finish_run(
+        &self,
+        lease_until: i64,
+        now: i64,
+        responses: &HashMap<String, i64>,
+    ) -> Result<()> {
         self.statement(
-            "UPDATE runs SET lease_until = 0, finished_at = coalesce(?1, finished_at)
-             WHERE id = 1 AND lease_until = ?2",
-            &[succeeded_at.map_or(JsValue::NULL, int), int(lease_until)],
+            "UPDATE runs SET lease_until = 0, finished_at = ?1, responses = ?2
+             WHERE id = 1 AND lease_until = ?3",
+            &[int(now), json(responses)?, int(lease_until)],
         )?
         .run()
         .await?;
         Ok(())
     }
 
-    pub async fn last_run(&self) -> Result<Option<i64>> {
+    pub async fn abandon_run(&self, lease_until: i64) -> Result<()> {
+        self.statement(
+            "UPDATE runs SET lease_until = 0 WHERE id = 1 AND lease_until = ?1",
+            &[int(lease_until)],
+        )?
+        .run()
+        .await?;
+        Ok(())
+    }
+
+    pub async fn last_run(&self) -> Result<Option<LastRun>> {
+        #[derive(Deserialize)]
+        struct RunRow {
+            finished_at: Option<i64>,
+            responses: Option<String>,
+        }
         let row = self
             .0
-            .prepare("SELECT coalesce(finished_at, 0) AS at FROM runs WHERE id = 1")
-            .first::<i64>(Some("at"))
+            .prepare("SELECT finished_at, responses FROM runs WHERE id = 1")
+            .first::<RunRow>(None)
             .await?;
-        Ok(row.filter(|at| *at > 0))
+        Ok(row.and_then(|row| {
+            let responses = row.responses.as_deref().unwrap_or("{}");
+            Some(LastRun {
+                finished_at: row.finished_at?,
+                responses: serde_json::from_str(responses).unwrap_or_default(),
+            })
+        }))
+    }
+
+    pub async fn incidents_since(&self, from: i64) -> Result<Vec<OutageRow>> {
+        self.statement(
+            "SELECT monitor_id, started_at, ended_at FROM incidents WHERE ended_at IS NULL
+             UNION ALL
+             SELECT monitor_id, started_at, ended_at FROM incidents WHERE ended_at > ?1",
+            &[int(from)],
+        )?
+        .all()
+        .await?
+        .results()
+    }
+
+    pub async fn latest_incidents(&self, monitor: Option<&str>) -> Result<Vec<IncidentRow>> {
+        const COLUMNS: &str = "SELECT monitor_id, started_at, ended_at, reason FROM incidents";
+        let query = match monitor {
+            Some(id) => self.statement(
+                &format!("{COLUMNS} WHERE monitor_id = ?1 ORDER BY started_at DESC LIMIT 100"),
+                &[text(id)],
+            )?,
+            None => self
+                .0
+                .prepare(format!("{COLUMNS} ORDER BY id DESC LIMIT 100")),
+        };
+        query.all().await?.results()
     }
 
     pub async fn monitors(&self) -> Result<HashMap<String, Row>> {

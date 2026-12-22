@@ -1,15 +1,15 @@
-use kiskadee_core::{config::Job, message::Message};
 use serde_json::json;
-use worker::{Date, Env, Method, Request, Response, Result};
+use worker::{Env, Method, Request, Response, Result};
 
 use crate::{
-    channels::Channel,
+    channels::send_test,
+    overview::{Kind, Overview, STALE_RUN, State, now},
+    pages,
     probe::read_up_to,
     settings::{Key, config},
-    store::{Ping, Row, Store},
+    store::{Ping, Store},
 };
 
-const STALE_RUN: i64 = 300;
 const STALE_ALERT: i64 = 900;
 const MAX_FAILURE: usize = 1024;
 
@@ -30,12 +30,9 @@ pub async fn handle(req: Request, env: &Env) -> Result<Response> {
             Ok(_) => test(env).await,
             Err(response) => Ok(response),
         },
-        _ => Response::error("Not found", 404),
+        (_, ["api" | "ping" | "health", ..]) => Response::error("Not found", 404),
+        _ => pages::handle(req, env, &segments).await,
     }
-}
-
-fn now() -> i64 {
-    (Date::now().as_millis() / 1000) as i64
 }
 
 fn key_missing() -> Result<Response> {
@@ -58,7 +55,7 @@ async fn health(env: &Env) -> Result<Response> {
     let now = now();
     match store.last_run().await? {
         None => return Response::error("Waiting for the first run", 503),
-        Some(at) if now - at > STALE_RUN => {
+        Some(run) if now - run.finished_at > STALE_RUN => {
             return Response::error("Checks stopped running", 503);
         }
         Some(_) => {}
@@ -112,67 +109,55 @@ async fn ping(mut req: Request, env: &Env, id: &str, token: &str, event: &str) -
 }
 
 async fn status(req: &Request, env: &Env, key: &Key) -> Result<Response> {
-    let config = config()?;
     let store = Store::open(env)?;
-    let rows = store.monitors().await?;
+    let overview = Overview::load(&*config()?, &store).await?;
     let origin = req.url()?.origin().ascii_serialization();
-
-    let state = |id: &str, name: &str| {
-        let status = rows.get(id).map(Row::status);
-        json!({
-            "id": id,
-            "name": name,
-            "state": match &status {
-                None => "new",
-                Some(status) if status.down => "down",
-                Some(_) => "up",
-            },
-            "since": status.as_ref().map(|status| status.since),
-            "reason": status.and_then(|status| status.reason),
-        })
-    };
-    let sites: Vec<_> = config
-        .sites
+    let monitors: Vec<_> = overview
+        .monitors
         .iter()
-        .map(|site| {
-            let mut value = state(&site.id, &site.name);
-            value["url"] = json!(site.url.as_str());
-            value
-        })
-        .collect();
-    let jobs: Vec<_> = config
-        .jobs
-        .iter()
-        .map(|Job { id, name, .. }| {
-            let mut value = state(id, name);
-            value["last_ok_at"] = json!(rows.get(id).and_then(|row| row.last_ok_at));
-            value["ping_url"] = json!(format!("{origin}/ping/{id}/{}", key.job_token(id)));
+        .map(|monitor| {
+            let id = &monitor.id;
+            let mut value = json!({
+                "id": id,
+                "name": monitor.name,
+                "state": match monitor.state {
+                    State::Down => "down",
+                    State::Waiting => "waiting",
+                    State::Up | State::Checking | State::Late => "up",
+                },
+                "since": monitor.since,
+                "reason": monitor.reason,
+            });
+            match &monitor.kind {
+                Kind::Site { url, response } => {
+                    value["url"] = json!(url);
+                    value["response_ms"] = json!(response);
+                }
+                Kind::Job { last_ok_at, .. } => {
+                    value["last_ok_at"] = json!(last_ok_at);
+                    value["ping_url"] = json!(format!("{origin}/ping/{id}/{}", key.job_token(id)));
+                }
+            }
             value
         })
         .collect();
     Response::from_json(&json!({
-        "last_run_at": store.last_run().await?,
-        "sites": sites,
-        "jobs": jobs,
+        "last_run_at": overview.last_run,
+        "monitors": monitors,
         "undelivered_alerts": store.pending().await?,
     }))
 }
 
 async fn test(env: &Env) -> Result<Response> {
-    let config = config()?;
-    let message = Message {
-        subject: "🐦 Kiskadee test alert".to_owned(),
-        body: "🐦 Kiskadee test alert\nIf you can read this, alerts work.".to_owned(),
-    };
-    let key = format!("kiskadee-test-{}", Date::now().as_millis());
-    let mut results = serde_json::Map::new();
-    let mut failed = false;
-    for channel in Channel::enabled(&config) {
-        let result = channel.send(env, &config, &message, &key).await;
-        failed |= result.is_err();
-        let outcome = result.err().unwrap_or_else(|| "sent".to_owned());
-        results.insert(channel.name().to_owned(), outcome.into());
-    }
-    let response = Response::from_json(&results)?;
+    let results = send_test(env, &*config()?).await;
+    let failed = results.iter().any(|result| result.error.is_some());
+    let outcomes: serde_json::Map<_, _> = results
+        .into_iter()
+        .map(|result| {
+            let outcome = result.error.unwrap_or_else(|| "sent".to_owned());
+            (result.channel.name().to_owned(), outcome.into())
+        })
+        .collect();
+    let response = Response::from_json(&outcomes)?;
     Ok(response.with_status(if failed { 502 } else { 200 }))
 }

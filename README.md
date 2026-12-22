@@ -1,12 +1,25 @@
-# Kiskadee
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="npm/assets/logo/kiskadee-logo-dark.svg">
+    <img src="npm/assets/logo/kiskadee-logo.svg" alt="Kiskadee" height="64">
+  </picture>
+</h1>
+
+Self-hosted uptime checks, pings and alerts.
 
 Kiskadee is an uptime and cron job monitor written in Rust. It runs on Cloudflare Workers, and a small setup fits in the free plan. It alerts you on Telegram and by email when a site goes down or a job doesn't report.
 
 It doesn't need a server, so it keeps working when yours stops.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/monitors-dark.png">
+  <img src="docs/monitors.png" alt="The Monitors page: one site is down, the others are up">
+</picture>
+
 - **Sites.** Kiskadee requests each URL every minute and checks the status code and, if you set it, a piece of text. It alerts after two failed checks in a row.
 - **Jobs.** Your backup or cron job calls a URL when it finishes. Kiskadee alerts when the call is late, when the job reports a failure, or when it starts and never finishes.
 - **Alerts.** You get one message when something goes down, a reminder every 6 hours, and one when it recovers. Kiskadee retries a message that couldn't be sent for up to 24 hours.
+- **Web pages.** A private dashboard shows the state, 30 days of uptime and past incidents. A public status page is optional.
 - **Configuration.** Sites and jobs are in one TOML file in your own repository. A mistake in the file stops the deploy and the error says where it is.
 
 ## Setup
@@ -34,13 +47,9 @@ You need a Cloudflare account and Node.js. You don't need Rust.
    npx wrangler secret put RESEND_API_KEY
    ```
 
-   Keep a copy of `KISKADEE_KEY`. It protects the API, and the ping URLs are derived from it, so changing it changes them.
+   Keep a copy of `KISKADEE_KEY`. It signs you in to the dashboard and protects the API, and the ping URLs are derived from it, so changing it changes them.
 
-5. Send a test alert to every channel.
-
-   ```sh
-   curl -X POST -H "Authorization: Bearer $KISKADEE_KEY" https://kiskadee.<your-subdomain>.workers.dev/api/test
-   ```
+5. Open `https://kiskadee.<your-subdomain>.workers.dev`, sign in with the key, and send a test alert from the Alerts page.
 
 Run `npm run deploy` again after each change to `kiskadee.toml`.
 
@@ -87,6 +96,8 @@ You need at least one channel, and at least one site or job. Kiskadee stores the
 | `remind_every` | `"6h"` | How often to repeat an alert while something is down. Use `false` to turn reminders off. |
 | `max_sites` | `20` | The deploy fails above this number of sites. See [Limits](#limits). |
 
+Both `[[site]]` and `[[job]]` also accept `public = true`. See [Status page](#status-page).
+
 ### `[[site]]`
 
 | Key | Default | Meaning |
@@ -112,7 +123,7 @@ You need at least one channel, and at least one site or job. Kiskadee stores the
 
 ## Report from a job
 
-Get the ping URL of each job:
+The page of each job in the dashboard shows its ping URL. The API also returns them:
 
 ```sh
 curl -H "Authorization: Bearer $KISKADEE_KEY" https://kiskadee.<your-subdomain>.workers.dev/api/status
@@ -134,6 +145,31 @@ curl -fsS -m 10 --retry 3 "$PING_URL/$?"
 
 Anyone with a ping URL can report for that job, so treat it as a secret. It gives no access to other jobs or to the API.
 
+## Status page
+
+The dashboard is private. To publish some of your monitors at `/status`, add the page and mark each one:
+
+```toml
+[status_page]
+title = "Example status"
+
+[[site]]
+id = "website"
+url = "https://example.com"
+public = true
+```
+
+The page shows the name, the state and 30 days of uptime of each public monitor. It doesn't show URLs or failure reasons, and it can be up to a minute old. Without `[status_page]`, `/status` returns 404.
+
+## API
+
+Send the key as `Authorization: Bearer <KISKADEE_KEY>`.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/status` | The state of every monitor (`up`, `down` or `waiting`), and the ping URL of each job. |
+| `POST /api/test` | Sends a test alert to every channel. |
+
 ## Monitor Kiskadee
 
 `GET /health` returns 503 when checks haven't run for 5 minutes or when an alert has been waiting for 15 minutes. Point another monitor at it if you have one.
@@ -153,7 +189,7 @@ cargo test -p kiskadee-core
 cd e2e && npm ci && npm test
 ```
 
-`crates/core` has the configuration, schedule and alert rules. `crates/worker` has the Worker. `npm` is the package that `scripts/pack.sh` builds. To release, change the version in `Cargo.toml` and in the URL in `example/package.json`, run `scripts/pack.sh`, commit, and push a `v*` tag.
+`crates/core` has the configuration, schedule and alert rules. `crates/worker` has the Worker. `npm` is the package, including the styles and fonts in `npm/assets`, that `scripts/pack.sh` builds. To release, change the version in `Cargo.toml` and in the URL in `example/package.json`, run `scripts/pack.sh`, commit, and push a `v*` tag.
 
 ## Name
 

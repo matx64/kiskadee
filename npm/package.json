@@ -18,6 +18,7 @@
     "index.js",
     "index.d.ts",
     "build",
+    "assets",
     "migrations",
     "LICENSE",
     "README.md"

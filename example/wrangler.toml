@@ -6,6 +6,9 @@ workers_dev = true
 preview_urls = false
 rules = [{ type = "Text", globs = ["**/*.toml"], fallthrough = true }]
 
+[assets]
+directory = "node_modules/kiskadee/assets"
+
 [triggers]
 crons = ["* * * * *"]
 

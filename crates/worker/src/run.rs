@@ -11,7 +11,7 @@ use worker::{Env, Result, console_error, console_warn};
 
 use crate::{
     channels::Channel,
-    probe::probe,
+    probe::{Check, probe},
     settings::config,
     store::{Changes, Incident, Row, Store, Update},
 };
@@ -31,26 +31,38 @@ pub async fn run(env: &Env, now: i64) -> Result<()> {
         return Ok(());
     }
     let result = check_and_alert(env, &config, &store, now).await;
-    store
-        .finish_run(lease_until, result.is_ok().then_some(now))
-        .await?;
-    result
+    match &result {
+        Ok(responses) => store.finish_run(lease_until, now, responses).await?,
+        Err(_) => store.abandon_run(lease_until).await?,
+    }
+    result.map(|_| ())
 }
 
-async fn check_and_alert(env: &Env, config: &Config, store: &Store, now: i64) -> Result<()> {
+async fn check_and_alert(
+    env: &Env,
+    config: &Config,
+    store: &Store,
+    now: i64,
+) -> Result<HashMap<String, i64>> {
     let rows = store.monitors().await?;
-    let changes = evaluate(config, &rows, now).await;
-    store.apply(&changes, now).await?;
-    deliver(env, config, store, now).await
-}
-
-async fn evaluate(config: &Config, rows: &HashMap<String, Row>, now: i64) -> Changes {
     let checks: Vec<_> = stream::iter(&config.sites)
         .map(probe)
         .buffered(CONNECTIONS)
         .collect()
         .await;
+    let responses = config
+        .sites
+        .iter()
+        .zip(&checks)
+        .filter_map(|(site, check)| Some((site.id.clone(), check.response?)))
+        .collect();
+    let changes = evaluate(config, &rows, checks, now);
+    store.apply(&changes, now).await?;
+    deliver(env, config, store, now).await?;
+    Ok(responses)
+}
 
+fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, now: i64) -> Changes {
     let mut changes = Changes::default();
     let mut alerts = Vec::new();
     let mut advance =
@@ -81,7 +93,7 @@ async fn evaluate(config: &Config, rows: &HashMap<String, Row>, now: i64) -> Cha
 
     for (site, check) in config.sites.iter().zip(checks) {
         let url = Some(site.url.to_string());
-        advance(&site.id, &site.name, url, check, site.failures);
+        advance(&site.id, &site.name, url, check.result, site.failures);
     }
     for job in &config.jobs {
         let pings = rows.get(&job.id).map_or_else(

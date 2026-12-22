@@ -42,21 +42,25 @@ impl Key {
         self.0.as_bytes().ct_eq(candidate.as_bytes()).into()
     }
 
-    pub fn job_token(&self, id: &str) -> String {
+    pub fn sign(&self, text: &str) -> String {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.0.as_bytes())
             .expect("HMAC accepts keys of any length");
-        mac.update(b"ping:");
-        mac.update(id.as_bytes());
+        mac.update(text.as_bytes());
         mac.finalize().into_bytes()[..TOKEN_BYTES]
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect()
     }
 
-    pub fn job_token_matches(&self, id: &str, candidate: &str) -> bool {
-        self.job_token(id)
-            .as_bytes()
-            .ct_eq(candidate.as_bytes())
-            .into()
+    pub fn verify(&self, text: &str, token: &str) -> bool {
+        self.sign(text).as_bytes().ct_eq(token.as_bytes()).into()
+    }
+
+    pub fn job_token(&self, id: &str) -> String {
+        self.sign(&format!("ping:{id}"))
+    }
+
+    pub fn job_token_matches(&self, id: &str, token: &str) -> bool {
+        self.verify(&format!("ping:{id}"), token)
     }
 }

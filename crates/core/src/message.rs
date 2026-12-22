@@ -1,4 +1,4 @@
-use std::{fmt::Write, time::Duration};
+use std::fmt::Write;
 
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -98,22 +98,29 @@ fn summary(alerts: &[Alert]) -> String {
     format!("{icon} {}", parts.join(", "))
 }
 
-fn span(seconds: i64) -> String {
-    let seconds = u64::try_from(seconds).unwrap_or(0);
-    let rounded = if seconds >= 60 {
-        seconds - seconds % 60
-    } else {
-        seconds
-    };
-    humantime::format_duration(Duration::from_secs(rounded)).to_string()
+pub fn span(seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    let (days, hours, minutes) = (seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60);
+    match (days, hours, minutes) {
+        (0, 0, 0) => format!("{seconds} s"),
+        (0, 0, _) => format!("{minutes} min"),
+        (0, _, 0) => format!("{hours} h"),
+        (0, _, _) => format!("{hours} h {minutes} min"),
+        (_, 0, _) => format!("{days} d"),
+        _ => format!("{days} d {hours} h"),
+    }
 }
 
-fn clock(at: i64, timezone: &TimeZone) -> String {
-    Timestamp::from_second(at)
-        .map(|at| {
-            at.to_zoned_datetime(timezone.clone())
-                .strftime("%Y-%m-%d %H:%M %Z")
-                .to_string()
-        })
-        .unwrap_or_default()
+pub fn clock(at: i64, timezone: &TimeZone) -> String {
+    let Ok(at) = Timestamp::from_second(at) else {
+        return String::new();
+    };
+    let at = at.to_zoned_datetime(timezone.clone());
+    let zone = at.strftime("%Z").to_string();
+    let time = at.strftime("%-d %b %Y, %H:%M").to_string();
+    if zone.starts_with(|first: char| first.is_ascii_alphabetic()) {
+        format!("{time} {zone}")
+    } else {
+        time
+    }
 }

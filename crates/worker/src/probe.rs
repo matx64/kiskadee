@@ -2,7 +2,7 @@ use futures_util::StreamExt;
 use kiskadee_core::config::Site;
 use memchr::memmem;
 use worker::{
-    AbortSignal, ByteStream, CacheMode, Fetch, Headers, Method, Request, RequestInit,
+    AbortSignal, ByteStream, CacheMode, Date, Fetch, Headers, Method, Request, RequestInit,
     RequestRedirect, Response, Result,
 };
 
@@ -13,24 +13,39 @@ const USER_AGENT: &str = concat!(
     " (+https://github.com/matx64/kiskadee)"
 );
 
-pub async fn probe(site: &Site) -> std::result::Result<(), String> {
-    let milliseconds = u32::try_from(site.timeout * 1000).unwrap_or(u32::MAX);
-    let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(milliseconds));
-    let result = attempt(site, &signal).await;
-    if signal.aborted() && result.is_err() {
-        return Err(format!("didn't respond within {}s", site.timeout));
-    }
-    result
+pub struct Check {
+    pub result: std::result::Result<(), String>,
+    pub response: Option<i64>,
 }
 
-async fn attempt(site: &Site, signal: &AbortSignal) -> std::result::Result<(), String> {
-    let unreachable = |e: worker::Error| format!("couldn't connect: {e}");
-    let request = request(site).map_err(unreachable)?;
-    let mut response = Fetch::Request(request)
+pub async fn probe(site: &Site) -> Check {
+    let milliseconds = u32::try_from(site.timeout * 1000).unwrap_or(u32::MAX);
+    let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(milliseconds));
+    let started = Date::now().as_millis();
+    let (result, response) = match connect(site, &signal).await {
+        Ok(response) => {
+            let elapsed = Date::now().as_millis().saturating_sub(started);
+            (verify(site, response).await, Some(elapsed as i64))
+        }
+        Err(e) => (Err(format!("couldn't connect: {e}")), None),
+    };
+    Check {
+        result: if signal.aborted() && result.is_err() {
+            Err(format!("didn't respond within {}s", site.timeout))
+        } else {
+            result
+        },
+        response,
+    }
+}
+
+async fn connect(site: &Site, signal: &AbortSignal) -> Result<Response> {
+    Fetch::Request(request(site)?)
         .send_with_signal(signal)
         .await
-        .map_err(unreachable)?;
+}
 
+async fn verify(site: &Site, mut response: Response) -> std::result::Result<(), String> {
     let status = response.status_code();
     let accepted = match &site.status {
         Some(codes) => codes.contains(&status),

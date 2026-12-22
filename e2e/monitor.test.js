@@ -58,7 +58,7 @@ before(async () => {
   const settings = await readFile(path.join(example, "wrangler.toml"), "utf8");
   await writeFile(
     path.join(directory, "wrangler.toml"),
-    settings.replace("node_modules/", "../node_modules/") +
+    settings.replaceAll("node_modules/", "../node_modules/") +
       `\n[vars]\nTELEGRAM_API_URL = "${mock}/telegram"\nRESEND_API_URL = "${mock}"\n`,
   );
   await writeFile(
@@ -74,8 +74,11 @@ chat_id = 42
 [email]
 from = "alerts@example.com"
 to = ["me@example.com"]
+[status_page]
+title = "Example"
 [[site]]
 id = "web"
+public = true
 name = "Website"
 url = "${mock}/site"
 contains = "good"
@@ -163,7 +166,7 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.deepEqual(received(), { telegram: [], email: ["🔴 Website is down"] });
   Object.assign(site, { status: 200, headers: {} });
   await run(3);
-  const recovered = "🟢 Website is back up after 2m";
+  const recovered = "🟢 Website is back up after 2 min";
   assert.deepEqual(received(), { telegram: [], email: [recovered] });
   outside.telegramDown = false;
   await run(4);
@@ -184,7 +187,7 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.equal(await code("/api/status", bearer("x".repeat(32))), 401);
   assert.equal(await code("/api/test", { method: "POST" }), 401);
   const status = await (await fetch(`${base}/api/status`, bearer(KEY))).json();
-  const [backup, other] = status.jobs.map((job) => job.ping_url);
+  const [backup, other] = status.monitors.slice(1).map((job) => job.ping_url);
 
   assert.equal(await code(other.replace("/other/", "/backup/")), 404);
   assert.equal(await code(`${backup}/fail`, { method: "POST", body: "disk full" }), 200);
@@ -193,9 +196,39 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.deepEqual(received(), both("🔴 Backup is down"));
   assert.equal(await code(backup), 200);
   await run(10);
-  assert.deepEqual(received(), both("🟢 Backup is back up after 1m"));
+  assert.deepEqual(received(), both("🟢 Backup is back up after 1 min"));
 
   site.delay = 500;
   await Promise.all([run(90), run(90)]);
   assert.deepEqual(received(), both("🔴 Backup is down"));
+});
+
+test("only the public status page opens without signing in", async () => {
+  const open = async (route, cookie = "", options = {}) => {
+    const response = await fetch(base + route, { redirect: "manual", headers: { cookie }, ...options });
+    return { status: response.status, headers: response.headers, body: await response.text() };
+  };
+  const signIn = (key) => open("/login", "", { method: "POST", body: new URLSearchParams({ key }) });
+
+  const refused = await signIn("x".repeat(32));
+  assert.equal(refused.status, 401);
+  assert.equal(refused.headers.get("set-cookie"), null);
+  const cookie = (await signIn(KEY)).headers.get("set-cookie").split(";")[0];
+  const later = cookie.replace(/=(\d+)/, (_, expires) => `=${Number(expires) + 1}`);
+
+  for (const route of ["/", "/incidents", "/alerts", "/monitors/backup"]) {
+    assert.equal((await open(route)).status, 303, route);
+    assert.equal((await open(route, later)).status, 303, route);
+    const page = await open(route, cookie);
+    assert.equal(page.status, 200, route);
+    assert.match(page.body, /Backup|Telegram/, route);
+  }
+  assert.equal((await open("/alerts/test", "", { method: "POST" })).status, 401);
+  const crossSite = await open("/logout", "", { method: "POST" });
+  assert.equal(crossSite.headers.get("set-cookie"), null);
+
+  const page = await open("/status");
+  assert.equal(page.status, 200);
+  assert.match(page.body, /Website/);
+  assert.doesNotMatch(page.body, /Backup|127\.0\.0\.1|\/ping\//);
 });

@@ -1,0 +1,83 @@
+/* Kiskadee design tokens. Follows the system theme; set data-theme="light" or "dark" on <html> to force one. */
+:root {
+  color-scheme: light;
+  --kk-bg: #FFFFFF;
+  --kk-surface: #F1F0EC;
+  --kk-ink: #15130E;
+  --kk-muted: #5A5546;
+  --kk-line: #DEDCD3;
+  --kk-control: #85806E;
+  --kk-focus: #15130E;
+  --kk-brand: #FFCB05;
+  --kk-on-brand: #15130E;
+  --kk-header: #FFCB05;
+  --kk-on-header: #15130E;
+  --kk-action: #15130E;
+  --kk-action-hover: #38342A;
+  --kk-on-action: #FFFFFF;
+  --kk-alert: #15130E;
+  --kk-on-alert: #FFFFFF;
+  --kk-up: #1A7647;
+  --kk-slow: #A84C06;
+  --kk-down: #D11F3A;
+  --kk-paused: #6B6757;
+  --kk-bar: #15130E;
+  --kk-space-1: 4px;
+  --kk-space-2: 8px;
+  --kk-space-3: 12px;
+  --kk-space-4: 16px;
+  --kk-space-5: 28px;
+  --kk-radius: 6px;
+  --kk-font-display: "Bricolage Grotesque", "Arial Narrow", system-ui, sans-serif;
+  --kk-font-text: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --kk-bg: #15130E;
+  --kk-surface: #211F18;
+  --kk-ink: #F7F5EE;
+  --kk-muted: #B8B3A2;
+  --kk-line: #38352B;
+  --kk-control: #827D6B;
+  --kk-focus: #FFCB05;
+  --kk-brand: #FFCB05;
+  --kk-on-brand: #15130E;
+  --kk-header: #211F18;
+  --kk-on-header: #F7F5EE;
+  --kk-action: #FFCB05;
+  --kk-action-hover: #FFD94D;
+  --kk-on-action: #15130E;
+  --kk-alert: #332F24;
+  --kk-on-alert: #F7F5EE;
+  --kk-up: #5CCB92;
+  --kk-slow: #FF9D4D;
+  --kk-down: #FF6B78;
+  --kk-paused: #A8A390;
+  --kk-bar: #D9D5C6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --kk-bg: #15130E;
+    --kk-surface: #211F18;
+    --kk-ink: #F7F5EE;
+    --kk-muted: #B8B3A2;
+    --kk-line: #38352B;
+    --kk-control: #827D6B;
+    --kk-focus: #FFCB05;
+    --kk-brand: #FFCB05;
+    --kk-on-brand: #15130E;
+    --kk-header: #211F18;
+    --kk-on-header: #F7F5EE;
+    --kk-action: #FFCB05;
+    --kk-action-hover: #FFD94D;
+    --kk-on-action: #15130E;
+    --kk-alert: #332F24;
+    --kk-on-alert: #F7F5EE;
+    --kk-up: #5CCB92;
+    --kk-slow: #FF9D4D;
+    --kk-down: #FF6B78;
+    --kk-paused: #A8A390;
+    --kk-bar: #D9D5C6;
+  }
+}

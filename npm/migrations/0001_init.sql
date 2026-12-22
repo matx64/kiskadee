@@ -21,6 +21,7 @@ CREATE TABLE incidents (
   reason TEXT NOT NULL
 );
 CREATE INDEX incidents_monitor ON incidents (monitor_id, started_at);
+CREATE INDEX incidents_ended ON incidents (ended_at);
 
 CREATE TABLE outbox (
   id INTEGER PRIMARY KEY,
@@ -36,6 +37,7 @@ CREATE TABLE outbox (
 CREATE TABLE runs (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   lease_until INTEGER NOT NULL,
-  finished_at INTEGER
+  finished_at INTEGER,
+  responses TEXT
 );
 INSERT INTO runs (id, lease_until) VALUES (1, 0);

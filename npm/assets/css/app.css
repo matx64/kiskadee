@@ -1,0 +1,34 @@
+p { margin: 0; }
+.app-wrap { overflow-wrap: anywhere; }
+.app-notice { padding: var(--kk-space-3) var(--kk-space-4); overflow-wrap: anywhere; }
+.app-notice .kk-status { margin-right: var(--kk-space-2); }
+.app-stack > * { min-width: 0; }
+.app-stack { display: grid; gap: var(--kk-space-4); }
+.app-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--kk-space-2) var(--kk-space-4); }
+.app-title h1 { overflow-wrap: anywhere; }
+.app-bar-label { display: flex; justify-content: space-between; gap: var(--kk-space-3); }
+.app-sign-in { max-width: 420px; margin: 8vh auto 0; width: 100%; }
+.app-sign-in form { display: grid; gap: var(--kk-space-4); }
+.app-sign-in img { height: 48px; justify-self: start; }
+.app-header-title { font: 700 22px/28px var(--kk-font-display); letter-spacing: -0.02em; flex: 1; }
+.app-header .kk-button[data-kind="quiet"] { color: inherit; border-color: currentColor; }
+.app-incident-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--kk-space-1); }
+.app-incident-list a { font-weight: 600; }
+.app-code { margin: 0; padding: var(--kk-space-3); border-radius: var(--kk-radius); background: var(--kk-bg); font: 13px/20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.app-facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--kk-space-4); }
+.app-facts dt { color: var(--kk-muted); font-size: 13px; line-height: 18px; }
+.app-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.app-reason { overflow-wrap: anywhere; min-width: 200px; }
+.app-service { display: grid; gap: var(--kk-space-2); padding: var(--kk-space-4) 0; border-bottom: 1px solid var(--kk-line); }
+.app-service h2 { font: 600 15px/22px var(--kk-font-text); letter-spacing: 0; }
+.app-narrow { max-width: 860px; width: 100%; }
+.app-footer { padding: 0 var(--kk-space-5) var(--kk-space-5); text-align: center; }
+.app-bars-cell { width: 34%; }
+.app-stacked td:not(.app-reason) { white-space: nowrap; }
+@media (max-width: 760px) {
+  .app-stacked thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .app-stacked, .app-stacked tbody { display: block; }
+  .app-stacked tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--kk-space-1) var(--kk-space-4); padding: var(--kk-space-3) 0; border-bottom: 1px solid var(--kk-line); }
+  .app-stacked tbody th, .app-stacked tbody td { padding: 0; border: 0; }
+  .app-stacked tbody th, .app-stacked tbody .app-reason { flex: 1 0 100%; min-width: 0; }
+}

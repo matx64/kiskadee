@@ -1,0 +1,76 @@
+/* Kiskadee components. Load after fonts.css and tokens.css. */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--kk-bg); color: var(--kk-ink); font: 400 15px/22px var(--kk-font-text); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { margin: 0; font-family: var(--kk-font-display); font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
+h1 { font-size: 34px; line-height: 36px; }
+h2 { font-size: 22px; line-height: 28px; }
+h3 { font-size: 17px; line-height: 24px; letter-spacing: -0.015em; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--kk-focus); outline-offset: 2px; }
+.kk-muted { color: var(--kk-muted); }
+.kk-small { font-size: 13px; line-height: 18px; }
+.kk-page { max-width: 1280px; margin: 0 auto; padding: var(--kk-space-5); display: grid; gap: var(--kk-space-5); }
+
+/* Header: yellow in light, quiet in dark */
+.kk-header { background: var(--kk-header); color: var(--kk-on-header); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--kk-space-5); min-height: 64px; padding: var(--kk-space-2) var(--kk-space-5); }
+.kk-header img { display: block; height: 38px; width: auto; }
+.kk-nav { display: flex; flex-wrap: wrap; gap: 0 var(--kk-space-4); flex: 1; }
+.kk-nav a { padding: 11px 0; text-decoration: none; font-weight: 500; }
+.kk-nav a:hover { text-decoration: underline; }
+.kk-nav a[aria-current="page"] { font-weight: 700; box-shadow: inset 0 -3px 0 currentColor; }
+.kk-header :focus-visible { outline-color: var(--kk-on-header); }
+
+/* Buttons */
+.kk-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border: 1.5px solid var(--kk-action); border-radius: var(--kk-radius); background: var(--kk-action); color: var(--kk-on-action); font: 600 15px/20px var(--kk-font-text); text-decoration: none; cursor: pointer; }
+.kk-button:hover { background: var(--kk-action-hover); border-color: var(--kk-action-hover); }
+.kk-button[data-kind="quiet"] { background: transparent; border-color: var(--kk-control); color: var(--kk-ink); }
+.kk-button[data-kind="quiet"]:hover { border-color: var(--kk-ink); }
+.kk-button[data-kind="danger"] { background: var(--kk-down); border-color: var(--kk-down); color: var(--kk-bg); }
+.kk-button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Status: color, shape and word together */
+.kk-status { display: inline-flex; align-items: center; gap: var(--kk-space-2); font-weight: 600; white-space: nowrap; }
+.kk-status::before { content: ""; width: 11px; height: 11px; flex: none; background: currentColor; }
+.kk-status[data-status="up"] { color: var(--kk-up); }
+.kk-status[data-status="up"]::before { border-radius: 50%; }
+.kk-status[data-status="slow"] { color: var(--kk-slow); }
+.kk-status[data-status="slow"]::before { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); width: 13px; height: 13px; margin: -1px; }
+.kk-status[data-status="down"] { color: var(--kk-down); }
+.kk-status[data-status="paused"] { color: var(--kk-paused); }
+.kk-status[data-status="paused"]::before { background: none; border: 2px solid currentColor; border-radius: 50%; }
+
+/* Uptime bars: one <i> per period; no data-status means up */
+.kk-bars { display: flex; align-items: center; gap: 2px; height: 22px; min-width: 160px; }
+.kk-bars i { flex: 1; height: 100%; background: var(--kk-bar); }
+.kk-bars i[data-status="slow"] { height: 60%; background: var(--kk-slow); }
+.kk-bars i[data-status="down"] { background: var(--kk-down); }
+.kk-bars i[data-status="paused"] { height: 20%; background: var(--kk-paused); }
+
+/* Monitor table */
+.kk-table-wrap { overflow-x: auto; }
+.kk-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.kk-table th, .kk-table td { padding: 12px; text-align: left; border-bottom: 1px solid var(--kk-line); font-weight: 400; }
+.kk-table thead th { padding: 0 12px 8px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--kk-muted); border-bottom: 2px solid var(--kk-ink); }
+.kk-table tbody th a { font-weight: 600; text-decoration: none; }
+.kk-table tbody th a:hover { text-decoration: underline; }
+.kk-table .kk-num { text-align: right; white-space: nowrap; }
+@media (max-width: 760px) { .kk-nav { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; } .kk-header { justify-content: space-between; column-gap: var(--kk-space-3); } .kk-header img { height: 30px; } .kk-header .kk-button { padding: 0 14px; } .kk-page, .kk-header { padding-inline: var(--kk-space-4); } .kk-wide { display: none; } }
+
+/* Incident strip */
+.kk-incident { display: flex; flex-wrap: wrap; align-items: center; gap: var(--kk-space-4); padding: 20px var(--kk-space-5); border-radius: var(--kk-radius); background: var(--kk-alert); color: var(--kk-on-alert); }
+.kk-incident > div { flex: 1 1 320px; display: grid; gap: var(--kk-space-1); }
+.kk-incident .kk-button { background: var(--kk-brand); border-color: var(--kk-brand); color: var(--kk-on-brand); }
+.kk-incident .kk-button[data-kind="quiet"] { background: transparent; border-color: currentColor; color: inherit; }
+.kk-incident :focus-visible { outline-color: var(--kk-brand); }
+
+/* Forms */
+.kk-field { display: grid; gap: 6px; }
+.kk-field label { font-weight: 600; }
+.kk-input { width: 100%; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--kk-control); border-radius: var(--kk-radius); background: var(--kk-bg); color: var(--kk-ink); font: 400 16px/24px var(--kk-font-text); }
+.kk-input[aria-invalid="true"] { border-color: var(--kk-down); }
+.kk-error { color: var(--kk-down); font-size: 13px; line-height: 18px; font-weight: 500; }
+.kk-panel { background: var(--kk-surface); border-radius: var(--kk-radius); padding: var(--kk-space-5); }
+.kk-dialog { width: min(480px, calc(100vw - 32px)); padding: var(--kk-space-5); border: 1.5px solid var(--kk-ink); border-radius: var(--kk-radius); background: var(--kk-bg); color: var(--kk-ink); }
+.kk-dialog form { display: grid; gap: var(--kk-space-4); }
+.kk-dialog::backdrop { background: rgb(21 19 14 / 0.6); }
+.kk-actions { display: flex; flex-wrap: wrap; gap: 12px; }
