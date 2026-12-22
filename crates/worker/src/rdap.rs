@@ -1,5 +1,6 @@
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::{Deserialize, de::DeserializeOwned};
+use url::Url;
 use worker::{AbortSignal, Env, Fetch, Headers, Request, RequestInit};
 
 use crate::{
@@ -9,6 +10,7 @@ use crate::{
 
 pub const LOOKUP_TIME: i64 = 2 * TIMEOUT as i64;
 const TIMEOUT: u32 = 10;
+const LIST_AGE: i32 = 86400;
 const MAX_ANSWER: usize = 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -31,15 +33,19 @@ struct Event {
 }
 
 pub async fn expiry(env: &Env, name: &str) -> Result<i64, String> {
+    let encoded = Url::parse(&format!("https://{name}"))
+        .ok()
+        .and_then(|url| url.domain().map(str::to_owned))
+        .ok_or_else(|| format!("{name} isn't a domain"))?;
     let list = var(
         env,
         "RDAP_REGISTRIES_URL",
         "https://data.iana.org/rdap/dns.json",
     );
-    let registries: Registries = get(&list)
+    let registries: Registries = get(&list, Some(LIST_AGE))
         .await
         .map_err(|e| format!("the list of registries {e}"))?;
-    let ending = name.rsplit('.').next().unwrap_or(name);
+    let ending = encoded.rsplit('.').next().unwrap_or(&encoded);
     let server = registries
         .services
         .into_iter()
@@ -53,7 +59,7 @@ pub async fn expiry(env: &Env, name: &str) -> Result<i64, String> {
             secure.or(servers.first()).cloned()
         })
         .ok_or_else(|| format!("the .{ending} registry doesn't publish expiry dates"))?;
-    let registration: Registration = get(&format!("{}/domain/{name}", server.trim_end_matches('/')))
+    let registration: Registration = get(&format!("{}/domain/{encoded}", server.trim_end_matches('/')), None)
         .await
         .map_err(|e| match e.as_str() {
             "returned 404" => format!("the .{ending} registry doesn't know {name}. Use the domain you registered, without a subdomain"),
@@ -63,18 +69,30 @@ pub async fn expiry(env: &Env, name: &str) -> Result<i64, String> {
         .events
         .iter()
         .find(|event| event.action == "expiration")
-        .and_then(|event| event.date.as_deref()?.parse::<Timestamp>().ok())
-        .map(Timestamp::as_second)
+        .and_then(|event| timestamp(event.date.as_deref()?))
         .ok_or_else(|| format!("the .{ending} registry doesn't publish the expiry date of {name}"))
 }
 
-async fn get<T: DeserializeOwned>(url: &str) -> Result<T, String> {
+fn timestamp(text: &str) -> Option<i64> {
+    let time = text.parse::<Timestamp>().ok();
+    let midnight = || {
+        let date = text.parse::<Date>().ok()?;
+        TimeZone::UTC.to_timestamp(date.at(0, 0, 0, 0)).ok()
+    };
+    time.or_else(midnight).map(Timestamp::as_second)
+}
+
+async fn get<T: DeserializeOwned>(url: &str, cache: Option<i32>) -> Result<T, String> {
     let request = || {
         let headers = Headers::new();
         headers.set("accept", "application/rdap+json, application/json")?;
         headers.set("user-agent", USER_AGENT)?;
         let mut init = RequestInit::new();
         init.with_headers(headers);
+        if let Some(seconds) = cache {
+            init.cf.cache_everything = Some(true);
+            init.cf.cache_ttl = Some(seconds);
+        }
         Request::new_with_init(url, &init)
     };
     let request = request().map_err(|_| "has a wrong address".to_owned())?;

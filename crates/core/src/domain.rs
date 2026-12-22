@@ -21,7 +21,7 @@ pub struct Domain {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
     Expires { at: i64 },
-    Unknown { reason: String },
+    Unknown { reason: String, known: Option<i64> },
 }
 
 pub fn warning(expires_at: i64, now: i64) -> Option<i64> {
@@ -54,6 +54,7 @@ impl Domain {
                 if report {
                     notices.push(Notice::Unknown {
                         reason: reason.clone(),
+                        known: self.expires_at,
                     });
                 }
                 Self {
@@ -86,9 +87,17 @@ impl Notice {
                     day(*at, timezone)
                 ),
             ),
-            Self::Unknown { reason } => (
+            Self::Unknown { reason, known } => (
                 format!("🟠 Kiskadee can't read when {name} expires"),
-                format!("Reason: {reason}\nYou won't get a warning before it expires."),
+                match known {
+                    Some(at) => format!(
+                        "Reason: {reason}\nWarnings use the last known date, {}.",
+                        day(*at, timezone)
+                    ),
+                    None => {
+                        format!("Reason: {reason}\nYou won't get a warning before it expires.")
+                    }
+                },
             ),
         };
         Message {
@@ -107,6 +116,7 @@ mod tests {
         let expires = |day: i64| Notice::Expires { at: day * DAY };
         let unknown = || Notice::Unknown {
             reason: "returned 500".to_owned(),
+            known: Some(100 * DAY),
         };
         let fail = || Err("returned 500".to_owned());
         let ok = |day: i64| Ok(day * DAY);

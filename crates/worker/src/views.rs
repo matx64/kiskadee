@@ -260,7 +260,12 @@ fn domain_table(config: &Config, domains: &HashMap<String, Domain>, now: i64) ->
                                 @match domain.and_then(|domain| domain.expires_at) {
                                     Some(at) => {
                                         td { (day(at, &config.timezone)) }
-                                        td { (expiry(at)) }
+                                        td.app-reason {
+                                            (expiry(at))
+                                            @if let Some(error) = domain.and_then(|domain| domain.error.as_deref()) {
+                                                div.kk-error { (capitalize(error)) }
+                                            }
+                                        }
                                     },
                                     None => td.app-reason colspan="2" {
                                         @match domain.and_then(|domain| domain.error.as_deref()) {
