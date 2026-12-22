@@ -90,7 +90,7 @@ If the script later lists more than one account, ask the user which one to use a
 In the folder with `kiskadee.toml`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/matx64/kiskadee/main/setup.sh | KISKADEE_NONINTERACTIVE=1 bash
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | KISKADEE_NONINTERACTIVE=1 bash
 ```
 
 It downloads the other files, creates the database, deploys and sends a test alert. Allow it 10 minutes. When something is missing or fails it says what, and you can run it again after you fix it.

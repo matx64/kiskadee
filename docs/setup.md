@@ -5,7 +5,7 @@ You need a [Cloudflare account](https://dash.cloudflare.com/sign-up), [Node.js](
 ## Set up with the script
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/matx64/kiskadee/main/setup.sh | bash
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | bash
 ```
 
 The script creates a `kiskadee` folder, signs you in to Cloudflare, asks for your channels, sites and jobs, deploys, and sends a test alert. It ends with the address of your dashboard and the key to sign in.
@@ -29,7 +29,7 @@ You can keep the folder in a private Git repository. Store a copy of `KISKADEE_K
 
    ```sh
    mkdir kiskadee && cd kiskadee
-   curl -fsSL https://github.com/matx64/kiskadee/archive/refs/heads/main.tar.gz | tar -xz --strip-components=2 kiskadee-main/example
+   curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/example.tar.gz | tar -xz
    cp .env.example .env
    ```
 
@@ -40,7 +40,7 @@ You can keep the folder in a private Git repository. Store a copy of `KISKADEE_K
 4. Run the script in the same folder. It asks nothing that the files already answer.
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/matx64/kiskadee/main/setup.sh | bash
+   curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | bash
    ```
 
 ### Without the script
@@ -111,7 +111,7 @@ If you have more than one Cloudflare account, also set `CLOUDFLARE_ACCOUNT_ID`.
 Set them for `bash`, not for `curl`. To use another folder, pass its path:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/matx64/kiskadee/main/setup.sh | KISKADEE_NAME=kiskadee-2 bash -s -- my-folder
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | KISKADEE_NAME=kiskadee-2 bash -s -- my-folder
 ```
 
 ## Update

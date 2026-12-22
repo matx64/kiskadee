@@ -28,7 +28,7 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), [Node
 **Script.** It asks what to monitor and where to send alerts, then deploys.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/matx64/kiskadee/main/setup.sh | bash
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | bash
 ```
 
 **Config file.** Write `kiskadee.toml` yourself, then deploy it. See [Set up with a config file](docs/setup.md#set-up-with-a-config-file).

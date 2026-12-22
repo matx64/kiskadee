@@ -13,7 +13,7 @@ cd e2e && npm ci && npm test
 
 `crates/core` has the configuration, schedule and alert rules. `crates/worker` has the Worker. `npm` is the package, with the Durable Object in `npm/index.js` and the styles and fonts in `npm/assets`. It is what `scripts/pack.sh` builds.
 
-`setup.sh` is the setup script. It downloads the files in `example` from the latest release, so a change there reaches new users with the next release. The script itself is live as soon as it is on `main`.
+`setup.sh` is the setup script. Each release includes it and the files in `example`, and the docs link to the latest release. A change to either one reaches users with the next release.
 
 ## Release
 
