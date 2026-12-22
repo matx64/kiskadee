@@ -182,11 +182,11 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.equal(await code("/health"), 503);
   await run(0);
   assert.equal(await code("/health"), 200);
-  assert.deepEqual(received(), both("🟠 example.test expires in 20 days"));
+  assert.deepEqual(received(), nothing);
 
   Object.assign(site, { status: 302, headers: { location: `/login?${"x".repeat(5000)}` } });
   await run(1);
-  assert.deepEqual(received(), nothing);
+  assert.deepEqual(received(), both("🟠 example.test expires in 20 days"));
   outside.telegramDown = true;
   await run(2);
   assert.deepEqual(received(), { telegram: [], email: ["🔴 Website is down"] });

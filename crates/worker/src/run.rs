@@ -57,10 +57,12 @@ async fn check_and_alert(
         .zip(&checks)
         .filter_map(|(site, check)| Some((site.id.clone(), check.response?)))
         .collect();
-    let mut changes = evaluate(config, &rows, checks, now);
-    check_domain(env, config, store, &mut changes, now).await?;
+    let changes = evaluate(config, &rows, checks, now);
     store.apply(&changes, now).await?;
     deliver(env, config, store, now).await?;
+    if let Err(e) = check_domain(env, config, store, now).await {
+        console_error!("domain check failed: {e}");
+    }
     Ok(responses)
 }
 
@@ -131,13 +133,7 @@ fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, no
     changes
 }
 
-async fn check_domain(
-    env: &Env,
-    config: &Config,
-    store: &Store,
-    changes: &mut Changes,
-    now: i64,
-) -> Result<()> {
+async fn check_domain(env: &Env, config: &Config, store: &Store, now: i64) -> Result<()> {
     let mut rows = store.domains().await?;
     let next = config
         .domains
@@ -145,9 +141,12 @@ async fn check_domain(
         .map(|name| (name, rows.remove(name).unwrap_or_default()))
         .filter(|(_, domain)| domain.next_check_at <= now)
         .min_by_key(|(_, domain)| domain.next_check_at);
-    changes.removed_domains = rows.into_keys().collect();
+    let mut changes = Changes {
+        removed_domains: rows.into_keys().collect(),
+        ..Changes::default()
+    };
     let Some((name, domain)) = next else {
-        return Ok(());
+        return store.apply(&changes, now).await;
     };
     let (domain, notices) = domain.advance(rdap::expiry(env, name).await, now);
     for notice in notices {
@@ -157,7 +156,7 @@ async fn check_domain(
         }
     }
     changes.domain = Some((name.clone(), domain));
-    Ok(())
+    store.apply(&changes, now).await
 }
 
 async fn deliver(env: &Env, config: &Config, store: &Store, now: i64) -> Result<()> {
