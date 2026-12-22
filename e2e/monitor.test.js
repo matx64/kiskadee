@@ -89,6 +89,11 @@ every = "1h"
 [[job]]
 id = "other"
 every = "30d"
+[[job]]
+id = "slow"
+name = "Slow job"
+every = "1h"
+max_runtime = "2h"
 `,
   );
 
@@ -188,7 +193,10 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.equal(await code("/api/test", { method: "POST" }), 401);
   assert.equal(await code("/api/mute?for=1h", { method: "POST" }), 401);
   const status = await (await fetch(`${base}/api/status`, bearer(KEY))).json();
-  const [backup, other] = status.monitors.slice(1).map((job) => job.ping_url);
+  const [backup, other, slow] = status.monitors.slice(1).map((job) => job.ping_url);
+
+  const post = { method: "POST", ...bearer(KEY) };
+  assert.equal(await code("/api/mute?monitor=slow&for=30d", post), 200);
 
   assert.equal(await code(other.replace("/other/", "/backup/")), 404);
   assert.equal(await code(`${backup}/fail`, { method: "POST", body: "disk full" }), 200);
@@ -204,8 +212,8 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.deepEqual(received(), both("🔴 Backup is down"));
 
   site.delay = 0;
-  const post = { method: "POST", ...bearer(KEY) };
   assert.equal(await code("/api/mute?monitor=web&for=31d", post), 400);
+  assert.equal(await code("/api/mute?id=web&for=1h", post), 400);
   assert.equal(await code("/api/mute?monitor=nope&for=1h", post), 404);
   assert.equal(await code("/api/mute?monitor=web&for=30d", post), 200);
   site.status = 500;
@@ -216,6 +224,16 @@ test("a monitor reports each outage once on every channel", async () => {
   await run(93);
   assert.deepEqual(received(), both("🔴 Website is down"));
   site.status = 200;
+
+  assert.equal(await code("/api/mute?for=1h", post), 200);
+  assert.equal(await code(`${slow}/start`), 200);
+  await run(94);
+  const { monitors } = await (await fetch(`${base}/api/status`, bearer(KEY))).json();
+  assert.ok(monitors[3].muted_until > monitors[0].muted_until);
+  assert.deepEqual(received(), both("🟢 Website is back up after 3 min"));
+  assert.equal(await code("/api/unmute", post), 200);
+  await run(95);
+  assert.deepEqual(received(), both("🔴 Slow job is down"));
 });
 
 test("only the public status page opens without signing in", async () => {

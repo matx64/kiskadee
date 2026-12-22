@@ -156,6 +156,12 @@ async fn status(req: &Request, env: &Env, key: &Key) -> Result<Response> {
 
 async fn mute(req: &Request, env: &Env, action: &str) -> Result<Response> {
     let url = req.url()?;
+    if let Some((name, _)) = url
+        .query_pairs()
+        .find(|(name, _)| !matches!(name.as_ref(), "for" | "monitor"))
+    {
+        return Response::error(format!("unknown parameter \"{name}\""), 400);
+    }
     let value = |wanted: &str| {
         url.query_pairs()
             .find(|(name, _)| name == wanted)
