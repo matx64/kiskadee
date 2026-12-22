@@ -519,6 +519,12 @@ async function completeSecrets(secrets, deployed) {
   if (missing.length > 0 && !terminal) {
     stop(`Add ${missing.map(({ secret }) => secret).join(" and ")} to ${path.resolve(".env")}, then run this again.`);
   }
+  for (const [section, { label, secret, url }] of Object.entries(CHANNELS)) {
+    const used = new RegExp(`^\\s*\\[${section}\\]`, "m").test(config);
+    if (used && url && secrets[secret] && !url.test(secrets[secret])) {
+      say(`${secret} doesn't look like a webhook URL for ${label}. Send a test from the Alerts page to check it.`);
+    }
+  }
   for (const channel of missing) {
     if (channel.url) {
       say(`\n${channel.label}`);
