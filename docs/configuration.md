@@ -49,9 +49,9 @@ The secrets aren't in this file. See [Change the setup](setup.md#change-the-setu
 
 ## Sites and jobs
 
-Both `[[site]]` and `[[job]]` also accept `public = true`. See [Status page](status-page-and-api.md).
+Both `[[site]]` and `[[job]]` also accept `public = true`, which shows them on the status page. It needs a `[status_page]` section with an optional `title`, `"Status"` by default. See [Status page](status-page-and-api.md).
 
-## `[[site]]`
+### `[[site]]`
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Both `[[site]]` and `[[job]]` also accept `public = true`. See [Status page](sta
 | `timeout` | `"10s"` | At most `"20s"`. |
 | `failures` | `2` | How many checks in a row must fail before the alert. |
 
-## `[[job]]`
+### `[[job]]`
 
 | Key | Default | Meaning |
 | --- | --- | --- |

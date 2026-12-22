@@ -40,6 +40,7 @@ const step = (text) => say(`\n${bold(text)}`);
 const bold = (text) => (process.stdout.isTTY ? `\x1b[1m${text}\x1b[0m` : text);
 
 function openTerminal() {
+  if (process.env.KISKADEE_NONINTERACTIVE) return null;
   try {
     return fs.openSync("/dev/tty", "r+");
   } catch {
@@ -97,6 +98,10 @@ function enterFolder() {
   const folder = path.resolve(process.argv[2] ?? (here ? "." : "kiskadee"));
   if (fs.existsSync(folder) && !fs.statSync(folder).isDirectory()) stop(`${folder} is a file.`);
   fs.mkdirSync(folder, { recursive: true });
+  const ours = ["kiskadee.toml", "worker.js"].some((file) => fs.existsSync(path.join(folder, file)));
+  if (!ours && fs.readdirSync(folder).some((file) => !file.startsWith("."))) {
+    stop(`${folder} has other files in it. Pass another folder: bash -s -- my-folder`);
+  }
   process.chdir(folder);
   if (!terminal && !fs.existsSync("kiskadee.toml")) {
     stop(
@@ -118,7 +123,14 @@ async function release() {
 function applyName() {
   const name = process.env.KISKADEE_NAME;
   const settings = read("wrangler.toml");
-  if (!name || !settings.includes(NO_DATABASE)) return;
+  if (!name) return;
+  if (!settings.includes(NO_DATABASE)) {
+    if (setting("name") === name) return;
+    stop(
+      `${process.cwd()} already holds the install "${setting("name")}". ` +
+        `For "${name}", pass another folder: bash -s -- ${name}`,
+    );
+  }
   if (!/^[a-z0-9][a-z0-9-]{0,53}$/.test(name)) {
     stop("KISKADEE_NAME: use lowercase letters, digits and `-`.");
   }
@@ -169,11 +181,13 @@ function signIn() {
     try {
       return JSON.parse(out);
     } catch {
+      if (/not logged in|not authenticated/i.test(all)) return { loggedIn: false };
       return stop(`Wrangler couldn't check your Cloudflare login:\n${all.trim()}`);
     }
   };
   let user = who();
   if (!user.loggedIn) {
+    if (process.env.CLOUDFLARE_API_TOKEN) stop("Cloudflare refused CLOUDFLARE_API_TOKEN.");
     if (!terminal) {
       stop(
         "You aren't signed in to Cloudflare. Run `npx wrangler login` in this folder, " +
@@ -186,9 +200,12 @@ function signIn() {
     if (!user.loggedIn) stop("The Cloudflare login didn't finish. Run this again to retry.");
   }
 
-  const chosen = process.env.CLOUDFLARE_ACCOUNT_ID || /^account_id\s*=/m.test(read("wrangler.toml"));
+  if (/^account_id\s*=/m.test(read("wrangler.toml"))) return;
+  const save = (id) =>
+    fs.writeFileSync("wrangler.toml", `account_id = "${id}"\n${read("wrangler.toml")}`);
+  if (process.env.CLOUDFLARE_ACCOUNT_ID) return save(process.env.CLOUDFLARE_ACCOUNT_ID);
   const accounts = user.accounts ?? [];
-  if (chosen || accounts.length < 2) return;
+  if (accounts.length < 2) return;
   const list = accounts.map(({ name, id }, index) => `  ${index + 1}. ${name} (${id})`).join("\n");
   if (!terminal) {
     stop(`You have more than one Cloudflare account. Set CLOUDFLARE_ACCOUNT_ID to one of:\n${list}`);
@@ -196,7 +213,7 @@ function signIn() {
   say(`Your Cloudflare accounts:\n${list}`);
   let account;
   while (!account) account = accounts[Number(ask("Which one should run Kiskadee? Number:")) - 1];
-  fs.writeFileSync("wrangler.toml", `account_id = "${account.id}"\n${read("wrangler.toml")}`);
+  save(account.id);
 }
 
 function deployedSecrets(name) {
@@ -464,10 +481,14 @@ function createDatabase(name) {
   fs.writeFileSync("wrangler.toml", read("wrangler.toml").replace(NO_DATABASE, id));
 }
 
-function deploy(secrets) {
+function deploy(secrets, deployed) {
   wranglerOrStop(["d1", "migrations", "apply", "DB", "--remote"], "Preparing the database");
   const args = ["deploy"];
-  const values = Object.fromEntries(Object.entries(secrets).filter(([, value]) => value));
+  const values = Object.fromEntries(
+    Object.entries(secrets).filter(
+      ([name, value]) => value && !(name === "KISKADEE_KEY" && deployed?.includes(name)),
+    ),
+  );
   if (Object.keys(values).length > 0) {
     const file = path.join(temporary, "secrets.json");
     fs.writeFileSync(file, JSON.stringify(values), { mode: 0o600 });
@@ -533,22 +554,29 @@ async function run() {
   await completeSecrets(secrets, deployed);
 
   step("Deploying");
+  const unfinished = ".wrangler/setup-unfinished";
+  if (deployed === null) {
+    fs.mkdirSync(".wrangler", { recursive: true });
+    fs.writeFileSync(unfinished, "");
+  }
+  const first = fs.existsSync(unfinished);
   if (fresh) createDatabase(database);
-  const url = deploy(secrets);
-  if (url && deployed === null) await sendTest(url, secrets.KISKADEE_KEY);
+  const url = deploy(secrets, deployed);
+  if (url && first && secrets.KISKADEE_KEY) await sendTest(url, secrets.KISKADEE_KEY);
 
   step("Done");
   if (url) say(`Dashboard: ${url}`);
   else say("Wrangler didn't return an address. Find it in the Cloudflare dashboard, under Workers.");
-  if (deployed === null) {
+  if (first) {
     say(terminal && process.stdout.isTTY ? `Key: ${secrets.KISKADEE_KEY}` : "Key: KISKADEE_KEY in .env");
     say("Keep a copy of the key. The ping URLs of your jobs depend on it.");
   }
-  if (deployed === null) say("Cloudflare can take up to 15 minutes to start the first check.");
+  if (first) say("Cloudflare can take up to 15 minutes to start the first check.");
   if (/^\s*\[\[job\]\]/m.test(read("kiskadee.toml"))) {
     say("The page of each job shows the URL it must call.");
   }
   say(`After you edit kiskadee.toml, run \`npm run deploy\` in ${folder}.`);
+  fs.rmSync(unfinished, { force: true });
 }
 
 try {
@@ -561,5 +589,4 @@ try {
 JS
 }
 
-main "$@"
-exit
+{ main "$@"; exit; }

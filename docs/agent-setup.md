@@ -25,7 +25,11 @@ Ask in one message:
 - Whether alerts go to Telegram, email or both. For email, ask for the sender, which must be on a domain verified in [Resend](https://resend.com), and the recipient.
 - Their time zone, if you can't read it from the computer.
 
-Request each URL with `curl -sI`. Kiskadee doesn't follow redirects and expects a 2xx status, so use the final URL. Tell the user about any URL that fails.
+Request each URL. Kiskadee doesn't follow redirects and expects a 2xx status, so use the final URL. Tell the user about any URL that fails.
+
+```sh
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' <url>
+```
 
 ## 3. Write the files
 
@@ -86,14 +90,19 @@ If the script later lists more than one account, ask the user which one to use a
 In the folder with `kiskadee.toml`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/matx64/kiskadee/main/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/matx64/kiskadee/main/setup.sh | KISKADEE_NONINTERACTIVE=1 bash
 ```
 
-It downloads the other files, creates the database, deploys and sends a test alert. It asks nothing when `kiskadee.toml` and `.env` are complete. When something is missing it says what, and you can run it again after you fix it.
+It downloads the other files, creates the database, deploys and sends a test alert. Allow it 10 minutes. When something is missing or fails it says what, and you can run it again after you fix it.
 
 ## 7. Check it
 
-- Ask the user if the test alert arrived.
+- Ask the user if the test alert arrived. If the script couldn't send it, send one with this command:
+
+  ```sh
+  KISKADEE_URL=<dashboard URL> node --env-file=.env -e 'fetch(`${process.env.KISKADEE_URL}/api/test`, { method: "POST", headers: { authorization: `Bearer ${process.env.KISKADEE_KEY}` } }).then((r) => r.text()).then(console.log)'
+  ```
+
 - Request `<dashboard URL>/health`. It returns 503 with `Waiting for the first run` until Cloudflare starts the schedule, which can take 15 minutes. After that it returns 200.
 - Read the state of each monitor without printing the key. A site that is `down` needs a look before you finish.
 

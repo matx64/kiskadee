@@ -65,9 +65,9 @@ After you edit `kiskadee.toml`, deploy it:
 npm run deploy
 ```
 
-A mistake in the file stops the deploy, and the error says where it is.
+To change the Telegram token or the Resend key, edit `.env` and run the setup script again in the folder.
 
-To change a secret, edit `.env` and run the setup script again in the folder, or use `npx wrangler secret put`. Changing `KISKADEE_KEY` signs you out and changes the ping URL of every job.
+The script never replaces a `KISKADEE_KEY` that is already deployed, because a new key signs you out and changes the ping URL of every job. To change it, run `npx wrangler secret put KISKADEE_KEY` and put the same value in `.env`.
 
 ## Telegram
 
@@ -105,6 +105,7 @@ If you have more than one Cloudflare account, also set `CLOUDFLARE_ACCOUNT_ID`.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `KISKADEE_NAME` | `kiskadee` | The name of the Worker and the database. Use another name for a second install. |
+| `KISKADEE_NONINTERACTIVE` | unset | Set it to `1` to never ask a question. The script stops if something is missing, and it doesn't print the key. |
 | `KISKADEE_VERSION` | the latest release | The version to install in a new folder. |
 
 Set them for `bash`, not for `curl`. To use another folder, pass its path:
