@@ -147,9 +147,23 @@ async fn status(req: &Request, env: &Env, key: &Key) -> Result<Response> {
             value
         })
         .collect();
+    let known = store.domains().await?;
+    let domains: Vec<_> = config()?
+        .domains
+        .iter()
+        .map(|name| {
+            let domain = known.get(name);
+            json!({
+                "name": name,
+                "expires_at": domain.and_then(|domain| domain.expires_at),
+                "error": domain.and_then(|domain| domain.error.as_deref()),
+            })
+        })
+        .collect();
     Response::from_json(&json!({
         "last_run_at": overview.last_run,
         "monitors": monitors,
+        "domains": domains,
         "undelivered_alerts": store.pending().await?,
     }))
 }

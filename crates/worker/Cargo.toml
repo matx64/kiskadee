@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 frankenstein = { version = "0.54", default-features = false, features = ["client-reqwest"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hmac = "0.13"
+jiff = { version = "1", default-features = false, features = ["std"] }
 js-sys = "0.3"
 kiskadee-core = { path = "../core" }
 resend-rs = { version = "0.42", default-features = false }

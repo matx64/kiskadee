@@ -12,6 +12,7 @@ use worker::{Env, Result, console_error, console_warn};
 use crate::{
     channels::Channel,
     probe::{Check, probe},
+    rdap::{self, LOOKUP_TIME},
     settings::config,
     store::{Changes, Incident, Row, Store, Update},
 };
@@ -25,7 +26,7 @@ pub async fn run(env: &Env, now: i64) -> Result<()> {
     let store = Store::open(env)?;
     let slowest = config.sites.iter().map(|site| site.timeout).max();
     let rounds = config.sites.len().div_ceil(CONNECTIONS) as i64;
-    let lease_until = now + rounds * slowest.unwrap_or(0) + DELIVERY_TIME;
+    let lease_until = now + rounds * slowest.unwrap_or(0) + LOOKUP_TIME + DELIVERY_TIME;
     if !store.start_run(now, lease_until).await? {
         console_warn!("skipped: another run is going or already checked this minute");
         return Ok(());
@@ -56,7 +57,8 @@ async fn check_and_alert(
         .zip(&checks)
         .filter_map(|(site, check)| Some((site.id.clone(), check.response?)))
         .collect();
-    let changes = evaluate(config, &rows, checks, now);
+    let mut changes = evaluate(config, &rows, checks, now);
+    check_domain(env, config, store, &mut changes, now).await?;
     store.apply(&changes, now).await?;
     deliver(env, config, store, now).await?;
     Ok(responses)
@@ -124,6 +126,35 @@ fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, no
             .collect();
     }
     changes
+}
+
+async fn check_domain(
+    env: &Env,
+    config: &Config,
+    store: &Store,
+    changes: &mut Changes,
+    now: i64,
+) -> Result<()> {
+    let mut rows = store.domains().await?;
+    let next = config
+        .domains
+        .iter()
+        .map(|name| (name, rows.remove(name).unwrap_or_default()))
+        .filter(|(_, domain)| domain.next_check_at <= now)
+        .min_by_key(|(_, domain)| domain.next_check_at);
+    changes.removed_domains = rows.into_keys().collect();
+    let Some((name, domain)) = next else {
+        return Ok(());
+    };
+    let (domain, notices) = domain.advance(rdap::expiry(env, name).await, now);
+    for notice in notices {
+        let message = notice.message(name, &config.timezone, now);
+        for channel in Channel::enabled(config) {
+            changes.messages.push((channel.name(), message.clone()));
+        }
+    }
+    changes.domain = Some((name.clone(), domain));
+    Ok(())
 }
 
 async fn deliver(env: &Env, config: &Config, store: &Store, now: i64) -> Result<()> {

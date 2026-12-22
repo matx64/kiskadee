@@ -104,7 +104,8 @@ async fn private(
     match (method, segments) {
         (Method::Get, [""]) => {
             let pending = store.pending().await?;
-            html(views::monitors(config, &overview, &pending), 200)
+            let domains = store.domains().await?;
+            html(views::monitors(config, &overview, &pending, &domains), 200)
         }
         (Method::Get, ["monitors", id]) => {
             let Some(monitor) = overview.monitors.iter().find(|monitor| monitor.id == *id) else {

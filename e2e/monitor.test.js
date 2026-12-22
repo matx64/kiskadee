@@ -27,7 +27,16 @@ before(async () => {
       return;
     }
     response.setHeader("content-type", "application/json");
-    if (request.url === "/telegram/botTELEGRAM/sendMessage") {
+    if (request.url === "/registries") {
+      const services = [[["com"], []], [["test"], [`http://${request.headers.host}/rdap/`]]];
+      response.end(JSON.stringify({ version: "1.0", services }));
+    } else if (request.url === "/rdap/domain/example.test") {
+      const events = [
+        { eventAction: "registration", eventDate: "2020-01-01T00:00:00Z" },
+        { eventAction: "expiration", eventDate: new Date((start + 20 * 86400) * 1000).toISOString() },
+      ];
+      response.end(JSON.stringify({ objectClassName: "domain", ldhName: "EXAMPLE.TEST", events }));
+    } else if (request.url === "/telegram/botTELEGRAM/sendMessage") {
       if (outside.telegramDown) {
         const error = { ok: false, error_code: 502, description: "Bad Gateway" };
         response.writeHead(502).end(JSON.stringify(error));
@@ -62,7 +71,7 @@ before(async () => {
   await writeFile(
     path.join(directory, "wrangler.toml"),
     settings.replaceAll("node_modules/", "../node_modules/") +
-      `\n[vars]\nTELEGRAM_API_URL = "${mock}/telegram"\nRESEND_API_URL = "${mock}"\n`,
+      `\n[vars]\nTELEGRAM_API_URL = "${mock}/telegram"\nRESEND_API_URL = "${mock}"\nRDAP_REGISTRIES_URL = "${mock}/registries"\n`,
   );
   await writeFile(
     path.join(directory, ".dev.vars"),
@@ -73,6 +82,7 @@ before(async () => {
     path.join(directory, "kiskadee.toml"),
     `
 remind_every = "6h"
+domains = ["example.test"]
 [telegram]
 chat_id = 42
 [email]
@@ -168,7 +178,7 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.equal(await code("/health"), 503);
   await run(0);
   assert.equal(await code("/health"), 200);
-  assert.deepEqual(received(), nothing);
+  assert.deepEqual(received(), both("🟠 example.test expires in 20 days"));
 
   Object.assign(site, { status: 302, headers: { location: `/login?${"x".repeat(5000)}` } });
   await run(1);

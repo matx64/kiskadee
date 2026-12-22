@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use kiskadee_core::{message::Message, schedule::Pings, status::Status};
+use kiskadee_core::{domain::Domain, message::Message, schedule::Pings, status::Status};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, Env, Result};
@@ -91,6 +91,8 @@ pub struct Changes {
     pub opened: Vec<Incident>,
     pub closed: Vec<String>,
     pub messages: Vec<(&'static str, Message)>,
+    pub domain: Option<(String, Domain)>,
+    pub removed_domains: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -125,6 +127,17 @@ pub struct IncidentRow {
     pub started_at: i64,
     pub ended_at: Option<i64>,
     pub reason: String,
+}
+
+#[derive(Deserialize)]
+struct DomainRow {
+    name: String,
+    expires_at: Option<i64>,
+    warned_days: Option<i64>,
+    failing_since: Option<i64>,
+    failure_reported: u8,
+    error: Option<String>,
+    next_check_at: i64,
 }
 
 pub struct LastRun {
@@ -241,6 +254,27 @@ impl Store {
         Ok(rows.into_iter().map(|row| (row.id.clone(), row)).collect())
     }
 
+    pub async fn domains(&self) -> Result<HashMap<String, Domain>> {
+        let rows: Vec<DomainRow> = self
+            .0
+            .prepare("SELECT * FROM domains")
+            .all()
+            .await?
+            .results()?;
+        let domains = rows.into_iter().map(|row| {
+            let domain = Domain {
+                expires_at: row.expires_at,
+                warned_days: row.warned_days,
+                failing_since: row.failing_since,
+                failure_reported: row.failure_reported != 0,
+                error: row.error,
+                next_check_at: row.next_check_at,
+            };
+            (row.name, domain)
+        });
+        Ok(domains.collect())
+    }
+
     pub async fn apply(&self, changes: &Changes, now: i64) -> Result<()> {
         let mut batch = Vec::new();
         if !changes.updates.is_empty() {
@@ -275,6 +309,29 @@ impl Store {
                 "INSERT INTO incidents (monitor_id, started_at, reason)
                  SELECT value ->> 'id', value ->> 'since', value ->> 'reason' FROM json_each(?1)",
                 &[json(&changes.opened)?],
+            )?);
+        }
+        if let Some((name, domain)) = &changes.domain {
+            let optional = |value: Option<i64>| value.map_or(JsValue::NULL, int);
+            batch.push(self.statement(
+                "INSERT OR REPLACE INTO domains
+                   (name, expires_at, warned_days, failing_since, failure_reported, error, next_check_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                &[
+                    text(name),
+                    optional(domain.expires_at),
+                    optional(domain.warned_days),
+                    optional(domain.failing_since),
+                    int(domain.failure_reported.into()),
+                    domain.error.as_deref().map_or(JsValue::NULL, text),
+                    int(domain.next_check_at),
+                ],
+            )?);
+        }
+        if !changes.removed_domains.is_empty() {
+            batch.push(self.statement(
+                "DELETE FROM domains WHERE name IN (SELECT value FROM json_each(?1))",
+                &[json(&changes.removed_domains)?],
             )?);
         }
         for (channel, message) in &changes.messages {

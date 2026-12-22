@@ -1,7 +1,10 @@
+use std::collections::HashMap;
+
 use kiskadee_core::{
     config::{ChatId, Config, StatusPage},
+    domain::{Domain, time_left, warning},
     history::{Period, periods, uptime},
-    message::{clock, span},
+    message::{clock, day, span},
 };
 use maud::{DOCTYPE, Html, html};
 
@@ -227,7 +230,60 @@ fn stalled(overview: &Overview, pending: &[Pending]) -> Html {
     }
 }
 
-pub fn monitors(config: &Config, overview: &Overview, pending: &[Pending]) -> Html {
+fn domain_table(config: &Config, domains: &HashMap<String, Domain>, now: i64) -> Html {
+    let expiry = |at: i64| {
+        let left = capitalize(&time_left(at, now));
+        let state = match warning(at, now) {
+            Some(0) => "down",
+            Some(_) => "slow",
+            None => return html! { (left) },
+        };
+        html! { span.kk-status data-status=(state) { (left) } }
+    };
+    html! {
+        section.app-stack {
+            h2 { "Domains" }
+            div.kk-table-wrap {
+                table.kk-table.app-stacked {
+                    thead {
+                        tr {
+                            th scope="col" { "Domain" }
+                            th scope="col" { "Expiry date" }
+                            th scope="col" { "Time left" }
+                        }
+                    }
+                    tbody {
+                        @for name in &config.domains {
+                            @let domain = domains.get(name);
+                            tr {
+                                th scope="row" { (name) }
+                                @match domain.and_then(|domain| domain.expires_at) {
+                                    Some(at) => {
+                                        td { (day(at, &config.timezone)) }
+                                        td { (expiry(at)) }
+                                    },
+                                    None => td.app-reason colspan="2" {
+                                        @match domain.and_then(|domain| domain.error.as_deref()) {
+                                            Some(error) => span.kk-error { (capitalize(error)) },
+                                            None => span.kk-muted { "Not checked yet" },
+                                        }
+                                    },
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn monitors(
+    config: &Config,
+    overview: &Overview,
+    pending: &[Pending],
+    domains: &HashMap<String, Domain>,
+) -> Html {
     let now = overview.now;
     let down = overview.down();
     let title = match down.as_slice() {
@@ -282,6 +338,7 @@ pub fn monitors(config: &Config, overview: &Overview, pending: &[Pending]) -> Ht
             }
         }
         (mute_form(None, overview.monitors.iter().any(|monitor| monitor.muted_until.is_some())))
+        @if !config.domains.is_empty() { (domain_table(config, domains, now)) }
     };
     app(&title, Tab::Monitors, overview, body)
 }
