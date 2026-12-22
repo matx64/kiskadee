@@ -153,8 +153,10 @@ fn mute_form(monitor: Option<&Monitor>, any_muted: bool) -> Html {
         div.app-mute {
             form method="post" action="/mute" {
                 (target)
-                select.kk-input name="for" aria-label="Mute for" {
-                    @for (value, label) in MUTES { option value=(value) { (label) } }
+                span.app-select {
+                    select.kk-input name="for" aria-label="Mute for" {
+                        @for (value, label) in MUTES { option value=(value) { (label) } }
+                    }
                 }
                 button.kk-button data-kind="quiet" { "Mute" (all) }
             }
