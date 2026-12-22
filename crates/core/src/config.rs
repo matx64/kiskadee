@@ -221,14 +221,15 @@ impl RawConfig {
         };
 
         let mut domains = Vec::new();
+        let mut encoded = HashSet::new();
         for text in &self.domains {
             let name = domain(text).ok_or_else(|| {
                 format!("domains: \"{text}\" is not a domain like \"example.com\"")
             })?;
-            if domains.contains(&name) {
+            if !encoded.insert(name) {
                 return Err(format!("domains: \"{text}\" is listed twice"));
             }
-            domains.push(name);
+            domains.push(text.to_lowercase());
         }
 
         Ok(Config {
@@ -354,11 +355,12 @@ fn name(name: Option<String>, id: &str) -> Result<String, String> {
 
 fn domain(text: &str) -> Option<String> {
     let url = Url::parse(&format!("https://{text}/")).ok()?;
-    let name = url.domain()?;
-    let bare = url.as_str() == format!("https://{name}/");
+    let name = url.domain()?.to_owned();
+    let odd = |letter: char| letter.is_whitespace() || matches!(letter, ':' | '@');
+    let bare = !text.contains(odd) && url.as_str() == format!("https://{name}/");
     let parts = name.split('.').collect::<Vec<_>>();
     let valid = parts.len() >= 2 && !parts.contains(&"") && !(parts.len() > 2 && parts[0] == "www");
-    (bare && valid).then(|| text.to_lowercase())
+    (bare && valid).then_some(name)
 }
 
 fn timezone(name: &str) -> Result<TimeZone, String> {
