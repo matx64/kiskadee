@@ -17,7 +17,7 @@ Mute one monitor on its page, or all of them on the Monitors page, for up to 30 
 
 ## Limits
 
-Each run makes one request per site and one per message. The Cloudflare free plan allows 50 outgoing requests per run, and Kiskadee sends at most 8 messages in one, so the default limit is 40 sites. On a paid plan you can raise `max_sites`.
+Each run makes one request per site and one per message. The Cloudflare free plan allows 50 outgoing requests per run, and Kiskadee sends at most 8 messages in one run, so the default limit is 40 sites. On a paid plan you can raise `max_sites`.
 
 A run needs more CPU time than the 10 ms that the free plan gives a Worker. Kiskadee does its work in one Durable Object, which gets 30 seconds. The Worker only forwards requests to it.
 
