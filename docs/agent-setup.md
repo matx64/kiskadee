@@ -1,0 +1,118 @@
+# Set up Kiskadee with an AI agent
+
+These instructions are for the agent. If you are a person, see [Setup](setup.md).
+
+Kiskadee is an uptime and cron job monitor that runs on the user's own Cloudflare account. Your task is to write its configuration, let the user add the secrets, deploy it, and check that it works.
+
+## Rules
+
+- Never ask for a token or key in the chat, and never print `.env` or a secret. The user types them into `.env`.
+- Don't delete or replace an existing Worker or D1 database. If the script says one exists, tell the user and ask what to do.
+- Don't change the jobs or servers of the user unless they ask.
+
+## 1. Check the computer
+
+`node --version` must be 22.19 or later. The script needs macOS, Linux or WSL.
+
+If the user already has a folder with a `kiskadee.toml`, work there. Otherwise create a `kiskadee` folder where they want it.
+
+## 2. Ask what to monitor
+
+Ask in one message:
+
+- Which site URLs to check.
+- Which scheduled jobs to watch, and how often each one runs.
+- Whether alerts go to Telegram, email or both. For email, ask for the sender, which must be on a domain verified in [Resend](https://resend.com), and the recipient.
+- Their time zone, if you can't read it from the computer.
+
+Request each URL. Kiskadee doesn't follow redirects and expects a 2xx status, so use the final URL. Tell the user about any URL that fails.
+
+```sh
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' <url>
+```
+
+## 3. Write the files
+
+Write `kiskadee.toml`. Leave out the channels and jobs the user doesn't want. Every key is in [configuration.md](https://raw.githubusercontent.com/matx64/kiskadee/main/docs/configuration.md).
+
+```toml
+timezone = "America/Sao_Paulo"
+
+[telegram]
+chat_id = 123456789
+
+[email]
+from = "Kiskadee <alerts@example.com>"
+to = ["you@example.com"]
+
+[[site]]
+id = "website"
+name = "Website"
+url = "https://example.com"
+
+[[job]]
+id = "nightly-backup"
+name = "Nightly backup"
+cron = "0 3 * * *"
+```
+
+If `.env` doesn't exist, create it with mode 600 and the empty lines the user must fill:
+
+```sh
+(umask 077 && printf 'TELEGRAM_BOT_TOKEN=\nRESEND_API_KEY=\nKISKADEE_KEY=\n' > .env)
+```
+
+Leave `KISKADEE_KEY` empty. The script generates it.
+
+## 4. Ask the user for their part
+
+Give the user the full path of `.env` and ask them to do this, then wait:
+
+- **Telegram:** create a bot with [@BotFather](https://t.me/BotFather), put its token in `TELEGRAM_BOT_TOKEN`, and send the bot any message.
+- **Email:** create an API key with sending access in Resend and put it in `RESEND_API_KEY`.
+
+For Telegram, read the chat ID without printing the token, confirm the name with the user, and put the ID in `kiskadee.toml`:
+
+```sh
+node --env-file=.env -e 'fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/getUpdates`).then((r) => r.json()).then((r) => console.log(r.ok ? r.result.map((u) => (u.message ?? u.channel_post)?.chat).filter(Boolean) : r.description))'
+```
+
+An empty list means the bot has no recent message. Ask the user to send another one.
+
+## 5. Sign in to Cloudflare
+
+Run `npx --yes wrangler whoami`. If the user isn't signed in, run `npx --yes wrangler login`. It opens a browser and waits for the user to approve. If there is no browser on this computer, see [Sign in without a browser](https://github.com/matx64/kiskadee/blob/main/docs/setup.md#sign-in-without-a-browser).
+
+If the script later lists more than one account, ask the user which one to use and set `CLOUDFLARE_ACCOUNT_ID`.
+
+## 6. Deploy
+
+In the folder with `kiskadee.toml`:
+
+```sh
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | KISKADEE_NONINTERACTIVE=1 bash
+```
+
+It downloads the other files, creates the database, deploys and sends a test alert. Allow it 10 minutes. When something is missing or fails it says what, and you can run it again after you fix it.
+
+## 7. Check it
+
+- Ask the user if the test alert arrived. If the script couldn't send it, send one with this command:
+
+  ```sh
+  KISKADEE_URL=<dashboard URL> node --env-file=.env -e 'fetch(`${process.env.KISKADEE_URL}/api/test`, { method: "POST", headers: { authorization: `Bearer ${process.env.KISKADEE_KEY}` } }).then((r) => r.text()).then(console.log)'
+  ```
+
+- Request `<dashboard URL>/health`. It returns 503 with `Waiting for the first run` until Cloudflare starts the schedule, which can take 15 minutes. After that it returns 200.
+- Read the state of each monitor without printing the key. A site that is `down` needs a look before you finish.
+
+  ```sh
+  KISKADEE_URL=<dashboard URL> node --env-file=.env -e 'fetch(`${process.env.KISKADEE_URL}/api/status`, { headers: { authorization: `Bearer ${process.env.KISKADEE_KEY}` } }).then((r) => r.json()).then((r) => r.monitors.forEach((m) => console.log(m.id, m.state, m.reason ?? "")))'
+  ```
+
+## 8. Report to the user
+
+- The dashboard URL. They sign in with `KISKADEE_KEY` from `.env` and should keep a copy of it in a password manager.
+- What you monitor, and anything that is down or that you couldn't check.
+- For each job, that its page in the dashboard shows the URL it must call. See [Jobs](https://github.com/matx64/kiskadee/blob/main/docs/jobs.md). Until the job calls it, Kiskadee can't confirm that it runs.
+- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder.

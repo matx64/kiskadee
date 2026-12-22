@@ -17,6 +17,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: package
@@ -25,4 +26,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test -f "kiskadee-${GITHUB_REF_NAME#v}.tgz"
-          gh release create "$GITHUB_REF_NAME" kiskadee-*.tgz --repo "$GITHUB_REPOSITORY" --generate-notes
+          git archive --format=tar.gz --output=example.tar.gz HEAD:example
+          gh release create "$GITHUB_REF_NAME" kiskadee-*.tgz setup.sh example.tar.gz --repo "$GITHUB_REPOSITORY" --generate-notes
