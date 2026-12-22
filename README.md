@@ -7,7 +7,7 @@
 
 Self-hosted uptime checks, pings and alerts.
 
-Kiskadee is an uptime and cron job monitor written in Rust. It runs on Cloudflare Workers, and a small setup fits in the free plan. It alerts you on Telegram and by email when a site goes down or a job doesn't report.
+Kiskadee is an uptime and cron job monitor written in Rust. It runs on Cloudflare Workers, and up to 40 sites fit in the free plan. It alerts you on Telegram and by email when a site goes down or a job doesn't report.
 
 It doesn't need a server, so it keeps working when yours stops.
 
@@ -94,7 +94,7 @@ You need at least one channel, and at least one site or job. Kiskadee stores the
 | --- | --- | --- |
 | `timezone` | `"UTC"` | Used for the times in messages and for `cron`. |
 | `remind_every` | `"6h"` | How often to repeat an alert while something is down. Use `false` to turn reminders off. |
-| `max_sites` | `20` | The deploy fails above this number of sites. See [Limits](#limits). |
+| `max_sites` | `40` | The deploy fails above this number of sites. See [Limits](#limits). |
 
 Both `[[site]]` and `[[job]]` also accept `public = true`. See [Status page](#status-page).
 
@@ -176,7 +176,9 @@ Send the key as `Authorization: Bearer <KISKADEE_KEY>`.
 
 ## Limits
 
-Each run makes one request per site and one per message. The Cloudflare free plan allows 50 outgoing requests and 10 ms of CPU time per run. The default of 20 sites is a cautious limit. The Workers dashboard shows the CPU time of your own runs. On a paid plan you can raise `max_sites`.
+Each run makes one request per site and one per message. The Cloudflare free plan allows 50 outgoing requests per run, and Kiskadee sends at most 8 messages in one, so the default limit is 40 sites. On a paid plan you can raise `max_sites`.
+
+A run needs more CPU time than the 10 ms that the free plan gives a Worker. Kiskadee does its work in one Durable Object, which gets 30 seconds. The Worker only forwards requests to it.
 
 Checks come from Cloudflare's network, and Kiskadee doesn't choose the location.
 
@@ -189,7 +191,7 @@ cargo test -p kiskadee-core
 cd e2e && npm ci && npm test
 ```
 
-`crates/core` has the configuration, schedule and alert rules. `crates/worker` has the Worker. `npm` is the package, including the styles and fonts in `npm/assets`, that `scripts/pack.sh` builds. To release, change the version in `Cargo.toml` and in the URL in `example/package.json`, run `scripts/pack.sh`, commit, and push a `v*` tag.
+`crates/core` has the configuration, schedule and alert rules. `crates/worker` has the Worker. `npm` is the package, with the Durable Object in `npm/index.js` and the styles and fonts in `npm/assets`. It is what `scripts/pack.sh` builds. To release, change the version in `Cargo.toml` and in the URL in `example/package.json`, run `scripts/pack.sh`, commit, and push a `v*` tag.
 
 ## Name
 

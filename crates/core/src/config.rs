@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::schedule::{JobRules, Schedule};
 
-const DEFAULT_MAX_SITES: usize = 20;
+const DEFAULT_MAX_SITES: usize = 40;
 const MAX_TIMEOUT: i64 = 20;
 const MAX_NAME: usize = 100;
 
@@ -379,7 +379,7 @@ mod tests {
                     + &(0..41)
                         .map(|i| SITE.replace("api", &format!("s{i}")))
                         .collect::<String>(),
-                "41 sites is over the limit of 20",
+                "41 sites is over the limit of 40",
             ),
         ] {
             let error = Config::parse(&body).expect_err(expected).to_string();
