@@ -5,6 +5,7 @@ Kiskadee reads `kiskadee.toml`. Run `npm run deploy` after each change. A mistak
 ```toml
 timezone = "America/Sao_Paulo"
 remind_every = "6h"
+domains = ["example.com"]
 
 [telegram]
 chat_id = 123456789
@@ -31,10 +32,13 @@ You need at least one channel, and at least one site or job. Kiskadee stores the
 
 ## General
 
+These keys go at the top of the file, before the first `[section]`.
+
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `timezone` | `"UTC"` | Used for the times in messages and for `cron`. |
 | `remind_every` | `"6h"` | How often to repeat an alert while something is down. Use `false` to turn reminders off. |
+| `domains` | none | Domains to watch for expiry, as you registered them, without a subdomain. See [Domain expiry](how-it-works.md#domain-expiry). |
 | `max_sites` | `40` | The deploy fails above this number of sites. See [Limits](how-it-works.md#limits). |
 
 ## Channels

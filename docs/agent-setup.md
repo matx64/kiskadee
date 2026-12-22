@@ -23,6 +23,7 @@ Ask in one message:
 - Which site URLs to check.
 - Which scheduled jobs to watch, and how often each one runs.
 - Whether alerts go to Telegram, email, Discord, Slack or another service by webhook. They can choose more than one. For email, ask for the sender, which must be on a domain verified in [Resend](https://resend.com), and the recipient.
+- Which domains to watch for expiry. Suggest the registered domains of their sites, such as `example.com` for `api.example.com`.
 - Their time zone, if you can't read it from the computer.
 
 Request each URL. Kiskadee doesn't follow redirects and expects a 2xx status, so use the final URL. Tell the user about any URL that fails.
@@ -37,6 +38,7 @@ Write `kiskadee.toml`. Leave out the channels and jobs the user doesn't want. Di
 
 ```toml
 timezone = "America/Sao_Paulo"
+domains = ["example.com"]
 
 [telegram]
 chat_id = 123456789
