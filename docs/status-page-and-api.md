@@ -24,6 +24,14 @@ Send the key as `Authorization: Bearer <KISKADEE_KEY>`.
 | --- | --- |
 | `GET /api/status` | The state of every monitor (`up`, `down` or `waiting`), and the ping URL of each job. |
 | `POST /api/test` | Sends a test alert to every channel. |
+| `POST /api/mute?for=30m` | Mutes every monitor. Add `&monitor=<id>` to mute only one. |
+| `POST /api/unmute` | Ends the mute. It also accepts `?monitor=<id>`. |
+
+See [Mute alerts](how-it-works.md#mute-alerts) for what a mute does. This mutes the site `api` for 10 minutes, for example before a deploy:
+
+```sh
+curl -fsS -X POST -H "Authorization: Bearer $KISKADEE_KEY" "https://<your dashboard>/api/mute?monitor=api&for=10m"
+```
 
 ## Monitor Kiskadee
 
