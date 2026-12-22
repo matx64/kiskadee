@@ -242,6 +242,16 @@ fn domain_table(config: &Config, domains: &HashMap<String, Domain>, now: i64) ->
         };
         html! { span.kk-status data-status=(state) { (left) } }
     };
+    let mut rows: Vec<_> = config
+        .domains
+        .iter()
+        .map(|name| (name, domains.get(name)))
+        .collect();
+    rows.sort_by_key(|(_, domain)| {
+        domain
+            .and_then(|domain| domain.expires_at)
+            .unwrap_or(i64::MAX)
+    });
     html! {
         section.app-stack {
             h2 { "Domains" }
@@ -255,8 +265,7 @@ fn domain_table(config: &Config, domains: &HashMap<String, Domain>, now: i64) ->
                         }
                     }
                     tbody {
-                        @for name in &config.domains {
-                            @let domain = domains.get(name);
+                        @for (name, domain) in rows {
                             tr {
                                 th scope="row" { (name) }
                                 @match domain.and_then(|domain| domain.expires_at) {
