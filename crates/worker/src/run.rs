@@ -5,7 +5,7 @@ use kiskadee_core::{
     config::Config,
     message::{Alert, Message, shorten},
     schedule::Pings,
-    status::{Change, Status},
+    status::Status,
 };
 use worker::{Env, Result, console_error, console_warn};
 
@@ -70,20 +70,22 @@ fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, no
             let check = check.map_err(|reason| shorten(&reason, MAX_REASON));
             let row = rows.get(id);
             let status = row.map_or_else(|| Status::up(now), Row::status);
-            let (next, change) = status.advance(check, failures, config.remind_every, now);
+            let muted_until = row.and_then(|row| row.muted_until);
+            let (next, change) =
+                status.advance(check, failures, config.remind_every, muted_until, now);
+            match (status.down, next.down) {
+                (false, true) => changes.opened.push(Incident {
+                    id: id.to_owned(),
+                    since: next.since,
+                    reason: next.reason.clone().unwrap_or_default(),
+                }),
+                (true, false) => changes.closed.push(id.to_owned()),
+                _ => {}
+            }
             if row.is_none() || next != status {
                 changes.updates.push(Update::new(id, next));
             }
             let Some(change) = change else { return };
-            match &change {
-                Change::Down { reason, since } => changes.opened.push(Incident {
-                    id: id.to_owned(),
-                    since: *since,
-                    reason: reason.clone(),
-                }),
-                Change::Recovered { .. } => changes.closed.push(id.to_owned()),
-                Change::StillDown { .. } => {}
-            }
             alerts.push(Alert {
                 name: name.to_owned(),
                 url,
@@ -108,15 +110,10 @@ fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, no
         }
     }
 
-    let known: HashSet<_> = config
-        .sites
-        .iter()
-        .map(|site| &site.id)
-        .chain(config.jobs.iter().map(|job| &job.id))
-        .collect();
+    let known: HashSet<_> = config.ids().collect();
     changes.removed = rows
         .keys()
-        .filter(|id| !known.contains(id))
+        .filter(|id| !known.contains(id.as_str()))
         .cloned()
         .collect();
     if let Some(message) = Message::new(&alerts, &config.timezone) {

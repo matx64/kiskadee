@@ -1,4 +1,5 @@
 mod channels;
+mod mute;
 mod overview;
 mod pages;
 mod probe;

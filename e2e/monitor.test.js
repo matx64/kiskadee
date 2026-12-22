@@ -186,6 +186,7 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.equal(await code("/api/status"), 401);
   assert.equal(await code("/api/status", bearer("x".repeat(32))), 401);
   assert.equal(await code("/api/test", { method: "POST" }), 401);
+  assert.equal(await code("/api/mute?for=1h", { method: "POST" }), 401);
   const status = await (await fetch(`${base}/api/status`, bearer(KEY))).json();
   const [backup, other] = status.monitors.slice(1).map((job) => job.ping_url);
 
@@ -201,6 +202,20 @@ test("a monitor reports each outage once on every channel", async () => {
   site.delay = 500;
   await Promise.all([run(90), run(90)]);
   assert.deepEqual(received(), both("🔴 Backup is down"));
+
+  site.delay = 0;
+  const post = { method: "POST", ...bearer(KEY) };
+  assert.equal(await code("/api/mute?monitor=web&for=31d", post), 400);
+  assert.equal(await code("/api/mute?monitor=nope&for=1h", post), 404);
+  assert.equal(await code("/api/mute?monitor=web&for=30d", post), 200);
+  site.status = 500;
+  await run(91);
+  await run(92);
+  assert.deepEqual(received(), nothing);
+  assert.equal(await code("/api/unmute?monitor=web", post), 200);
+  await run(93);
+  assert.deepEqual(received(), both("🔴 Website is down"));
+  site.status = 200;
 });
 
 test("only the public status page opens without signing in", async () => {
@@ -223,7 +238,9 @@ test("only the public status page opens without signing in", async () => {
     assert.equal(page.status, 200, route);
     assert.match(page.body, /Backup|Telegram/, route);
   }
-  assert.equal((await open("/alerts/test", "", { method: "POST" })).status, 401);
+  for (const route of ["/alerts/test", "/mute", "/unmute"]) {
+    assert.equal((await open(route, "", { method: "POST" })).status, 401, route);
+  }
   const crossSite = await open("/logout", "", { method: "POST" });
   assert.equal(crossSite.headers.get("set-cookie"), null);
 

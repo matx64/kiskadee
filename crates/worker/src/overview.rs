@@ -39,6 +39,7 @@ pub struct Monitor {
     pub since: Option<i64>,
     pub failing_since: i64,
     pub reason: Option<String>,
+    pub muted_until: Option<i64>,
     pub watched_since: i64,
     pub outages: Vec<Outage>,
 }
@@ -92,6 +93,10 @@ impl Overview {
                     .and_then(|status| status.first_failed_at)
                     .unwrap_or(now),
                 reason: status.and_then(|status| status.reason),
+                muted_until: row
+                    .as_ref()
+                    .and_then(|row| row.muted_until)
+                    .filter(|until| now < *until),
                 watched_since: row
                     .filter(|_| state != State::Waiting)
                     .map_or(now, |row| row.created_at),
