@@ -43,6 +43,24 @@ impl Message {
     }
 }
 
+pub fn fit(message: &Message, max: usize) -> String {
+    let body = &message.body;
+    let text = if body.starts_with(&message.subject) {
+        body.clone()
+    } else {
+        format!("{}\n\n{body}", message.subject)
+    };
+    if text.chars().count() <= max {
+        return text;
+    }
+    let more = "\n\n…and more. The dashboard has the full list.";
+    let start = shorten(&text, max.saturating_sub(more.chars().count() + 1));
+    match start.rsplit_once("\n\n") {
+        Some((whole, _)) => format!("{whole}{more}"),
+        None => start,
+    }
+}
+
 pub fn shorten(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((end, _)) => format!("{}…", &text[..end]),

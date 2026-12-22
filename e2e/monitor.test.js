@@ -46,6 +46,10 @@ before(async () => {
       outside.email.push(JSON.parse(body));
       response.end(JSON.stringify({ id: "email" }));
     } else if (request.url.startsWith("/hooks/")) {
+      if (outside.hooksDown) {
+        response.writeHead(404).end(`Cannot POST ${request.url}`);
+        return;
+      }
       outside.hooks[request.url.slice(7)] = JSON.parse(body);
       response.writeHead(204).end();
     } else {
@@ -203,13 +207,18 @@ test("a monitor reports each outage once on every channel", async () => {
   const [backup, other, slow] = status.monitors.slice(1).map((job) => job.ping_url);
 
   const post = { method: "POST", ...bearer(KEY) };
+  outside.hooksDown = true;
+  const tested = await (await fetch(`${base}/api/test`, post)).json();
+  assert.equal(tested.webhook, "returned 404");
+  outside.hooksDown = false;
+  received();
   assert.equal(await code("/api/mute?monitor=slow&for=30d", post), 200);
 
   assert.equal(await code(other.replace("/other/", "/backup/")), 404);
   assert.equal(await code(`${backup}/fail`, { method: "POST", body: "disk <full> & more" }), 200);
   await run(9);
   assert.match(outside.telegram[0].text, /reported a failure: disk <full> & more/);
-  const { discord, slack, any } = outside.hooks;
+  const { "discord?wait=true": discord, slack, any } = outside.hooks;
   assert.match(discord.content, /reported a failure: disk <full> & more/);
   assert.deepEqual(discord.allowed_mentions, { parse: [] });
   assert.match(slack.text, /reported a failure: disk &lt;full&gt; &amp; more/);

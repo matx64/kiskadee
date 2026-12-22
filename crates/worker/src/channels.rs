@@ -9,7 +9,7 @@ use frankenstein::{
 use futures_util::future::{Either, select};
 use kiskadee_core::{
     config::{ChatId, Config, Email, Telegram},
-    message::{Message, shorten},
+    message::{Message, fit},
 };
 use resend_rs::{ConfigBuilder, Resend, types::CreateEmailBaseOptions};
 use serde_json::{Value, json};
@@ -146,12 +146,18 @@ async fn send_email(env: &Env, email: &Email, message: &Message, key: &str) -> R
 }
 
 async fn send_discord(env: &Env, message: &Message, key: &str) -> Result<(), String> {
+    let mut url = webhook_url(env, "DISCORD_WEBHOOK_URL")?;
+    url.query_pairs_mut().append_pair("wait", "true");
+    let escaped = Message {
+        subject: escape_markdown(&message.subject),
+        body: escape_markdown(&message.body),
+    };
     let payload = json!({
-        "content": shorten(&message.body, MAX_DISCORD),
+        "content": fit(&escaped, MAX_DISCORD),
         "allowed_mentions": { "parse": [] },
         "flags": DISCORD_NO_PREVIEWS,
     });
-    post(env, "DISCORD_WEBHOOK_URL", &payload, key).await
+    post(&url, &payload, key).await.map_err(Failure::explain)
 }
 
 async fn send_slack(env: &Env, message: &Message, key: &str) -> Result<(), String> {
@@ -160,21 +166,70 @@ async fn send_slack(env: &Env, message: &Message, key: &str) -> Result<(), Strin
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
-    let payload = json!({ "text": text, "unfurl_links": false });
-    post(env, "SLACK_WEBHOOK_URL", &payload, key).await
+    let payload = json!({
+        "text": text,
+        "mrkdwn": false,
+        "unfurl_links": false,
+        "unfurl_media": false,
+    });
+    let url = webhook_url(env, "SLACK_WEBHOOK_URL")?;
+    post(&url, &payload, key).await.map_err(Failure::explain)
 }
 
 async fn send_webhook(env: &Env, message: &Message, key: &str) -> Result<(), String> {
     let payload = json!({ "title": message.subject, "message": message.body });
-    post(env, "WEBHOOK_URL", &payload, key).await
+    let url = webhook_url(env, "WEBHOOK_URL")?;
+    post(&url, &payload, key)
+        .await
+        .map_err(|failure| failure.reason)
 }
 
-async fn post(env: &Env, name: &str, payload: &Value, key: &str) -> Result<(), String> {
-    let url = secret(env, name)?;
-    let url = Url::parse(url.trim())
+fn escape_markdown(text: &str) -> String {
+    let lines = text.split('\n').map(|line| {
+        if line.starts_with("http") {
+            return line.to_owned();
+        }
+        let mut escaped = String::with_capacity(line.len());
+        for letter in line.chars() {
+            if matches!(letter, '\\' | '*' | '_' | '~' | '`' | '|') {
+                escaped.push('\\');
+            }
+            escaped.push(letter);
+        }
+        escaped
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+struct Failure {
+    reason: String,
+    answer: String,
+}
+
+impl Failure {
+    fn new(reason: String) -> Self {
+        Self {
+            reason,
+            answer: String::new(),
+        }
+    }
+
+    fn explain(self) -> String {
+        match self.answer.trim() {
+            "" => self.reason,
+            answer => format!("{}: {answer}", self.reason),
+        }
+    }
+}
+
+fn webhook_url(env: &Env, name: &str) -> Result<Url, String> {
+    Url::parse(secret(env, name)?.trim())
         .ok()
         .filter(|url| matches!(url.scheme(), "http" | "https"))
-        .ok_or_else(|| format!("{name} isn't a URL"))?;
+        .ok_or_else(|| format!("{name} isn't a URL"))
+}
+
+async fn post(url: &Url, payload: &Value, key: &str) -> Result<(), Failure> {
     let request = || {
         let headers = Headers::new();
         headers.set("content-type", "application/json")?;
@@ -187,11 +242,11 @@ async fn post(env: &Env, name: &str, payload: &Value, key: &str) -> Result<(), S
             .with_body(Some(payload.to_string().into()));
         Request::new_with_init(url.as_str(), &init)
     };
-    let request = request().map_err(|_| format!("{name} isn't a valid URL"))?;
+    let request = request().map_err(|_| Failure::new("the webhook URL isn't valid".to_owned()))?;
     let mut response = Fetch::Request(request)
         .send()
         .await
-        .map_err(|_| format!("couldn't connect to the address in {name}"))?;
+        .map_err(|_| Failure::new("couldn't connect to the webhook".to_owned()))?;
     let status = response.status_code();
     if (200..300).contains(&status) {
         return Ok(());
@@ -200,10 +255,10 @@ async fn post(env: &Env, name: &str, payload: &Value, key: &str) -> Result<(), S
         Ok(stream) => read_up_to(stream, MAX_ANSWER).await.unwrap_or_default(),
         Err(_) => Vec::new(),
     };
-    match String::from_utf8_lossy(&answer).trim() {
-        "" => Err(format!("returned {status}")),
-        answer => Err(format!("returned {status}: {answer}")),
-    }
+    Err(Failure {
+        reason: format!("returned {status}"),
+        answer: String::from_utf8_lossy(&answer).into_owned(),
+    })
 }
 
 fn secret(env: &Env, name: &str) -> Result<String, String> {
