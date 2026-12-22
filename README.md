@@ -18,7 +18,7 @@ It runs on your own Cloudflare account, and the free plan covers up to 40 sites.
 
 - **Sites.** Kiskadee requests each URL every minute and alerts after two failed checks in a row.
 - **Jobs.** Your backup or cron job calls a URL when it finishes. You get an alert if the call is late or reports a failure.
-- **Alerts.** You get one message when something goes down, a reminder every 6 hours, and one when it recovers.
+- **Alerts.** You get one message when something goes down, a reminder every 6 hours, and one when it recovers. You can mute them during maintenance.
 - **Web pages.** A private dashboard shows uptime and past incidents. You can also publish a status page.
 
 ## Setup

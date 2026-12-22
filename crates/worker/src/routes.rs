@@ -3,6 +3,7 @@ use worker::{Env, Method, Request, Response, Result};
 
 use crate::{
     channels::send_test,
+    mute,
     overview::{Kind, Overview, STALE_RUN, State, now},
     pages,
     probe::read_up_to,
@@ -28,6 +29,10 @@ pub async fn handle(req: Request, env: &Env) -> Result<Response> {
         },
         (Method::Post, ["api", "test"]) => match authorize(&req, env)? {
             Ok(_) => test(env).await,
+            Err(response) => Ok(response),
+        },
+        (Method::Post, ["api", action @ ("mute" | "unmute")]) => match authorize(&req, env)? {
+            Ok(_) => mute(&req, env, action).await,
             Err(response) => Ok(response),
         },
         (_, ["api" | "ping" | "health", ..]) => Response::error("Not found", 404),
@@ -127,6 +132,7 @@ async fn status(req: &Request, env: &Env, key: &Key) -> Result<Response> {
                 },
                 "since": monitor.since,
                 "reason": monitor.reason,
+                "muted_until": monitor.muted_until,
             });
             match &monitor.kind {
                 Kind::Site { url, response } => {
@@ -146,6 +152,35 @@ async fn status(req: &Request, env: &Env, key: &Key) -> Result<Response> {
         "monitors": monitors,
         "undelivered_alerts": store.pending().await?,
     }))
+}
+
+async fn mute(req: &Request, env: &Env, action: &str) -> Result<Response> {
+    let url = req.url()?;
+    if let Some((name, _)) = url
+        .query_pairs()
+        .find(|(name, _)| !matches!(name.as_ref(), "for" | "monitor"))
+    {
+        return Response::error(format!("unknown parameter \"{name}\""), 400);
+    }
+    let value = |wanted: &str| {
+        url.query_pairs()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, value)| value.into_owned())
+    };
+    let (config, store, monitor) = (config()?, Store::open(env)?, value("monitor"));
+    let result = if action == "mute" {
+        mute::mute(&config, &store, monitor.as_deref(), value("for").as_deref())
+            .await?
+            .map(Some)
+    } else {
+        mute::unmute(&config, &store, monitor.as_deref())
+            .await?
+            .map(|()| None)
+    };
+    match result {
+        Ok(until) => Response::from_json(&json!({ "muted_until": until })),
+        Err(refused) => Response::error(refused.reason, refused.status),
+    }
 }
 
 async fn test(env: &Env) -> Result<Response> {

@@ -136,6 +136,11 @@ impl Config {
         let raw: RawConfig = toml::from_str(text)?;
         raw.validate().map_err(ConfigError::Invalid)
     }
+
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        let sites = self.sites.iter().map(|site| site.id.as_str());
+        sites.chain(self.jobs.iter().map(|job| job.id.as_str()))
+    }
 }
 
 impl RawConfig {
@@ -316,7 +321,7 @@ fn timezone(name: &str) -> Result<TimeZone, String> {
     TimeZone::get(name).map_err(|_| format!("timezone: unknown name \"{name}\""))
 }
 
-fn duration(text: &str) -> Result<i64, String> {
+pub fn duration(text: &str) -> Result<i64, String> {
     let parsed: Duration = humantime::parse_duration(text).map_err(|_| {
         format!("\"{text}\" is not a duration like \"30s\", \"5m\", \"1h\" or \"1d\"")
     })?;

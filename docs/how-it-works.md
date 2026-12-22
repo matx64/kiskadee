@@ -7,6 +7,15 @@ Kiskadee is one Cloudflare Worker with a D1 database, and you deploy both to you
 - Kiskadee retries a message that couldn't be sent for up to 24 hours.
 - The dashboard shows 30 days of uptime.
 
+## Mute alerts
+
+Mute one monitor on its page, or all of them on the Monitors page, for up to 30 days. The [API](status-page-and-api.md#api) can do it too. Checks continue, and the dashboard and the status page still show what is down.
+
+- A problem that starts and ends during the mute sends nothing. It stays in the list of incidents.
+- If something is still down when the mute ends, you get the alert then. If you end the mute yourself and you already had an alert for that problem, only the usual reminders follow.
+- If you already had an alert, you get the recovery message even during the mute.
+- When you mute all monitors, one that already has a longer mute keeps it.
+
 ## Limits
 
 Each run makes one request per site and one per message. The Cloudflare free plan allows 50 outgoing requests per run, and Kiskadee sends at most 8 messages in one, so the default limit is 40 sites. On a paid plan you can raise `max_sites`.

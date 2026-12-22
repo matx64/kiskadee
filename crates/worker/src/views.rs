@@ -13,6 +13,14 @@ use crate::{
 
 const HALF_HOUR: i64 = 1800;
 const REFRESH: u32 = 60;
+const MUTES: [(&str, &str); 6] = [
+    ("30m", "30 minutes"),
+    ("2h", "2 hours"),
+    ("8h", "8 hours"),
+    ("1d", "1 day"),
+    ("7d", "7 days"),
+    ("30d", "30 days"),
+];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -133,6 +141,30 @@ fn ago(at: Option<i64>, now: i64) -> String {
     )
 }
 
+fn mute_form(monitor: Option<&Monitor>, any_muted: bool) -> Html {
+    let target = html! {
+        @if let Some(monitor) = monitor { input type="hidden" name="monitor" value=(monitor.id); }
+    };
+    let all = if monitor.is_none() { " all" } else { "" };
+    html! {
+        div.app-mute {
+            form method="post" action="/mute" {
+                (target)
+                select.kk-input name="for" aria-label="Mute for" {
+                    @for (value, label) in MUTES { option value=(value) { (label) } }
+                }
+                button.kk-button data-kind="quiet" { "Mute" (all) }
+            }
+            @if any_muted {
+                form method="post" action="/unmute" {
+                    (target)
+                    button.kk-button data-kind="quiet" { "Unmute" (all) }
+                }
+            }
+        }
+    }
+}
+
 fn incident_strip(overview: &Overview) -> Html {
     let down = overview.down();
     let detail = |monitor: &Monitor| {
@@ -232,7 +264,12 @@ pub fn monitors(config: &Config, overview: &Overview, pending: &[Pending]) -> Ht
                                 a href=(format!("/monitors/{}", monitor.id)) { (monitor.name) }
                                 div.kk-small.kk-muted.app-wrap { (subtitle(monitor)) }
                             }
-                            td { (status(monitor.state)) }
+                            td {
+                                (status(monitor.state))
+                                @if let Some(until) = monitor.muted_until {
+                                    div.kk-small.kk-muted { "Muted, " (span(until - now)) " left" }
+                                }
+                            }
                             td.kk-wide.app-bars-cell {
                                 (bars(monitor, HALF_HOUR, 48, now, &format!("Uptime in the last 24 hours: {day}")))
                             }
@@ -244,6 +281,7 @@ pub fn monitors(config: &Config, overview: &Overview, pending: &[Pending]) -> Ht
                 }
             }
         }
+        (mute_form(None, overview.monitors.iter().any(|monitor| monitor.muted_until.is_some())))
     };
     app(&title, Tab::Monitors, overview, body)
 }
@@ -326,6 +364,16 @@ pub fn monitor(
                 span { "Call this URL when the job finishes. Add " code { "/start" } " or " code { "/fail" } " to report a start or a failure. Anyone with the URL can report for this job." }
                 pre.app-code { "curl -fsS -m 10 --retry 3 " (ping_url) }
             }
+        }
+        section.app-stack {
+            h2 { "Mute" }
+            p.kk-muted {
+                @match monitor.muted_until {
+                    Some(until) => { "Muted until " (clock(until, &config.timezone)) "." },
+                    None => "Checks continue and alerts wait. If it's still down when the mute ends, you get the alert then.",
+                }
+            }
+            (mute_form(Some(monitor), monitor.muted_until.is_some()))
         }
         section.app-stack {
             h2 { "Incidents" }

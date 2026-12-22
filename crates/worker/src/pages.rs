@@ -7,6 +7,7 @@ use worker::{Env, Method, Request, Response, Result};
 
 use crate::{
     channels::send_test,
+    mute,
     overview::{Overview, now},
     probe::read_up_to,
     session,
@@ -41,10 +42,7 @@ pub async fn handle(mut req: Request, env: &Env, segments: &[&str]) -> Result<Re
         (Method::Get, ["login"]) if signed_in => return redirect("/", None),
         (Method::Get, ["login"]) => return html(views::login(false), 200),
         (Method::Post, ["login"]) => {
-            let body = match req.stream() {
-                Ok(stream) => read_up_to(stream, MAX_FORM).await?,
-                Err(_) => Vec::new(),
-            };
+            let body = form(&mut req).await?;
             let correct = form_urlencoded::parse(&body)
                 .any(|(name, value)| name == "key" && key.matches(value.trim()));
             return if correct {
@@ -65,7 +63,14 @@ pub async fn handle(mut req: Request, env: &Env, segments: &[&str]) -> Result<Re
             _ => Response::error("Unauthorized", 401),
         };
     }
-    private(&req, env, &config, &key, &method, segments).await
+    private(req, env, &config, &key, &method, segments).await
+}
+
+async fn form(req: &mut Request) -> Result<Vec<u8>> {
+    match req.stream() {
+        Ok(stream) => read_up_to(stream, MAX_FORM).await,
+        Err(_) => Ok(Vec::new()),
+    }
 }
 
 async fn public(env: &Env, config: &Config) -> Result<Response> {
@@ -87,7 +92,7 @@ async fn public(env: &Env, config: &Config) -> Result<Response> {
 }
 
 async fn private(
-    req: &Request,
+    mut req: Request,
     env: &Env,
     config: &Config,
     key: &Key,
@@ -125,6 +130,27 @@ async fn private(
             let results = send_test(env, config).await;
             let pending = store.pending().await?;
             html(views::alerts(config, &overview, &pending, &results), 200)
+        }
+        (Method::Post, [action @ ("mute" | "unmute")]) => {
+            let body = form(&mut req).await?;
+            let value = |wanted: &str| {
+                form_urlencoded::parse(&body)
+                    .find(|(name, _)| name == wanted)
+                    .map(|(_, value)| value.into_owned())
+            };
+            let monitor = value("monitor");
+            let result = if *action == "mute" {
+                mute::mute(config, &store, monitor.as_deref(), value("for").as_deref())
+                    .await?
+                    .map(|_| ())
+            } else {
+                mute::unmute(config, &store, monitor.as_deref()).await?
+            };
+            match (result, monitor) {
+                (Err(refused), _) => Response::error(refused.reason, refused.status),
+                (Ok(()), Some(id)) => redirect(&format!("/monitors/{id}"), None),
+                (Ok(()), None) => redirect("/", None),
+            }
         }
         _ => html(views::not_found(&overview), 404),
     }

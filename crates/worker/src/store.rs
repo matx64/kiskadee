@@ -25,6 +25,7 @@ pub struct Row {
     started_at: Option<i64>,
     failed_at: Option<i64>,
     failure: Option<String>,
+    pub muted_until: Option<i64>,
 }
 
 impl Row {
@@ -340,6 +341,29 @@ impl Store {
             .all()
             .await?
             .results()
+    }
+
+    pub async fn mute(&self, ids: &[&str], now: i64, until: i64, extend: bool) -> Result<()> {
+        self.statement(
+            "INSERT INTO monitors (id, created_at, since, muted_until)
+             SELECT value, ?2, ?2, ?3 FROM json_each(?1) WHERE true
+             ON CONFLICT (id) DO UPDATE SET
+               muted_until = max(excluded.muted_until, iif(?4, coalesce(muted_until, 0), 0))",
+            &[json(&ids)?, int(now), int(until), int(extend.into())],
+        )?
+        .run()
+        .await?;
+        Ok(())
+    }
+
+    pub async fn unmute(&self, ids: &[&str]) -> Result<()> {
+        self.statement(
+            "UPDATE monitors SET muted_until = NULL WHERE id IN (SELECT value FROM json_each(?1))",
+            &[json(&ids)?],
+        )?
+        .run()
+        .await?;
+        Ok(())
     }
 
     pub async fn ping(&self, id: &str, ping: Ping<'_>, now: i64) -> Result<()> {
