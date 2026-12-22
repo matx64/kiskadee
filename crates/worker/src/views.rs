@@ -13,12 +13,13 @@ use crate::{
 
 const HALF_HOUR: i64 = 1800;
 const REFRESH: u32 = 60;
-const MUTES: [(&str, &str); 5] = [
+const MUTES: [(&str, &str); 6] = [
     ("30m", "30 minutes"),
     ("2h", "2 hours"),
     ("8h", "8 hours"),
     ("1d", "1 day"),
     ("7d", "7 days"),
+    ("30d", "30 days"),
 ];
 
 #[derive(Clone, Copy, PartialEq)]

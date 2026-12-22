@@ -78,6 +78,8 @@ impl Overview {
             .map(|run| run.responses.clone())
             .unwrap_or_default();
 
+        let checked_at = last_run.as_ref().map(|run| run.finished_at);
+
         let mut monitors = Vec::new();
         let mut add = |id: &str, name: &str, public, kind, row: Option<Row>, state| {
             let status = row.as_ref().map(Row::status);
@@ -105,7 +107,8 @@ impl Overview {
         };
         for site in &config.sites {
             let row = rows.remove(&site.id);
-            let state = match row.as_ref().map(Row::status) {
+            let checked = |row: &&Row| checked_at.is_some_and(|at| at >= row.created_at);
+            let state = match row.as_ref().filter(checked).map(Row::status) {
                 None => State::Waiting,
                 Some(status) if status.down => State::Down,
                 Some(status) if status.failures > 0 => State::Checking,

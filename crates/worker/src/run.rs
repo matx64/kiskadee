@@ -105,7 +105,8 @@ fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, no
             },
             Row::pings,
         );
-        if let Some(check) = job.rules.check(&pings, now) {
+        let unannounced = || rows.get(&job.id)?.status().unannounced().map(Err);
+        if let Some(check) = job.rules.check(&pings, now).or_else(unannounced) {
             advance(&job.id, &job.name, None, check, 1);
         }
     }

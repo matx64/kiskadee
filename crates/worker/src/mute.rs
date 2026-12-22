@@ -30,7 +30,7 @@ pub async fn mute(
         None => return Ok(Err(invalid("add the length, such as for=30m"))),
     };
     let until = now() + length;
-    store.mute(&ids, now(), Some(until)).await?;
+    store.mute(&ids, now(), until, monitor.is_none()).await?;
     Ok(Ok(until))
 }
 
@@ -40,7 +40,7 @@ pub async fn unmute(
     monitor: Option<&str>,
 ) -> Result<std::result::Result<(), Refused>> {
     match select(config, monitor) {
-        Ok(ids) => store.mute(&ids, now(), None).await.map(Ok),
+        Ok(ids) => store.unmute(&ids).await.map(Ok),
         Err(refused) => Ok(Err(refused)),
     }
 }

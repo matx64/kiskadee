@@ -14,6 +14,7 @@ Mute one monitor on its page, or all of them on the Monitors page, for up to 30 
 - A problem that starts and ends during the mute sends nothing. It stays in the list of incidents.
 - If something is still down when the mute ends, you get the alert then. If you end the mute yourself and you already had an alert for that problem, only the usual reminders follow.
 - If you already had an alert, you get the recovery message even during the mute.
+- When you mute all monitors, one that already has a longer mute keeps it.
 
 ## Limits
 
