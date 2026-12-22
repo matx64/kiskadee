@@ -92,14 +92,15 @@ function checkNode() {
   }
 }
 
+const isKiskadee = (folder) =>
+  fs.existsSync(path.join(folder, "kiskadee.toml")) ||
+  (read(path.join(folder, "worker.js")) ?? "").includes('from "kiskadee"');
+
 function enterFolder() {
-  const here =
-    fs.existsSync("kiskadee.toml") || (read("worker.js") ?? "").includes('from "kiskadee"');
-  const folder = path.resolve(process.argv[2] ?? (here ? "." : "kiskadee"));
+  const folder = path.resolve(process.argv[2] ?? (isKiskadee(".") ? "." : "kiskadee"));
   if (fs.existsSync(folder) && !fs.statSync(folder).isDirectory()) stop(`${folder} is a file.`);
   fs.mkdirSync(folder, { recursive: true });
-  const ours = ["kiskadee.toml", "worker.js"].some((file) => fs.existsSync(path.join(folder, file)));
-  if (!ours && fs.readdirSync(folder).some((file) => !file.startsWith("."))) {
+  if (!isKiskadee(folder) && fs.readdirSync(folder).some((file) => !file.startsWith("."))) {
     stop(`${folder} has other files in it. Pass another folder: bash -s -- my-folder`);
   }
   process.chdir(folder);
@@ -200,11 +201,24 @@ function signIn() {
     if (!user.loggedIn) stop("The Cloudflare login didn't finish. Run this again to retry.");
   }
 
-  if (/^account_id\s*=/m.test(read("wrangler.toml"))) return;
-  const save = (id) =>
-    fs.writeFileSync("wrangler.toml", `account_id = "${id}"\n${read("wrangler.toml")}`);
-  if (process.env.CLOUDFLARE_ACCOUNT_ID) return save(process.env.CLOUDFLARE_ACCOUNT_ID);
   const accounts = user.accounts ?? [];
+  const settings = read("wrangler.toml");
+  const saved = settings.match(/^account_id\s*=\s*"([^"]*)"/m)?.[1];
+  const wanted = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const save = (id) => {
+    const rest = settings.replace(/^account_id\s*=.*\n/m, "");
+    fs.writeFileSync("wrangler.toml", `account_id = "${id}"\n${rest}`);
+  };
+  if (wanted && wanted !== saved) {
+    if (saved && !settings.includes(NO_DATABASE)) {
+      stop(`This install is in the Cloudflare account ${saved}, but CLOUDFLARE_ACCOUNT_ID is ${wanted}.`);
+    }
+    if (accounts.length > 0 && !accounts.some(({ id }) => id === wanted)) {
+      stop(`Your Cloudflare login has no access to the account in CLOUDFLARE_ACCOUNT_ID, ${wanted}.`);
+    }
+    return save(wanted);
+  }
+  if (saved) return;
   if (accounts.length < 2) return;
   const list = accounts.map(({ name, id }, index) => `  ${index + 1}. ${name} (${id})`).join("\n");
   if (!terminal) {
@@ -525,8 +539,8 @@ async function sendTest(url, key) {
     } catch (error) {
       problem = response ? `HTTP ${response.status}` : (error.cause?.message ?? error.message);
       if (response?.status === 401) {
-        say("Kiskadee refused the key. KISKADEE_KEY in .env isn't the deployed one.");
-        return;
+        say("Kiskadee refused the key.");
+        return false;
       }
       continue;
     }
@@ -535,9 +549,10 @@ async function sendTest(url, key) {
     else {
       say("Fix the channel in kiskadee.toml or .env and run this again. Then send a test from the Alerts page.");
     }
-    return;
+    return true;
   }
   say(`${url} doesn't answer yet (${problem}). Send a test from its Alerts page later.`);
+  return true;
 }
 
 async function run() {
@@ -566,14 +581,18 @@ async function run() {
   const first = fs.existsSync(unfinished);
   if (fresh) createDatabase(database);
   const url = deploy(secrets, deployed);
-  if (url && first && secrets.KISKADEE_KEY) await sendTest(url, secrets.KISKADEE_KEY);
+  let keyWorks = Boolean(secrets.KISKADEE_KEY);
+  if (url && first && keyWorks) keyWorks = await sendTest(url, secrets.KISKADEE_KEY);
 
   step("Done");
   if (url) say(`Dashboard: ${url}`);
   else say("Wrangler didn't return an address. Find it in the Cloudflare dashboard, under Workers.");
-  if (first) {
+  if (first && keyWorks) {
     say(terminal && process.stdout.isTTY ? `Key: ${secrets.KISKADEE_KEY}` : "Key: KISKADEE_KEY in .env");
     say("Keep a copy of the key. The ping URLs of your jobs depend on it.");
+  } else if (first) {
+    say("Key: .env doesn't have the deployed KISKADEE_KEY. If you lost it, set a new one with");
+    say("`npx wrangler secret put KISKADEE_KEY` and put the same value in .env.");
   }
   if (first) say("Cloudflare can take up to 15 minutes to start the first check.");
   if (/^\s*\[\[job\]\]/m.test(read("kiskadee.toml"))) {
