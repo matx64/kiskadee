@@ -1,0 +1,294 @@
+use std::collections::HashMap;
+
+use kiskadee_core::{message::Message, schedule::Pings, status::Status};
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::JsValue;
+use worker::{D1Database, D1PreparedStatement, Env, Result};
+
+const LEASE: i64 = 180;
+const DELIVERIES_PER_RUN: i64 = 8;
+const RETRY_FOR: i64 = 24 * 3600;
+
+pub struct Store(D1Database);
+
+#[derive(Debug, Deserialize)]
+pub struct Row {
+    pub id: String,
+    pub created_at: i64,
+    down: u8,
+    since: i64,
+    failures: u32,
+    first_failed_at: Option<i64>,
+    reason: Option<String>,
+    notified_at: Option<i64>,
+    pub last_ok_at: Option<i64>,
+    started_at: Option<i64>,
+    failed_at: Option<i64>,
+    failure: Option<String>,
+}
+
+impl Row {
+    pub fn status(&self) -> Status {
+        Status {
+            down: self.down != 0,
+            since: self.since,
+            failures: self.failures,
+            first_failed_at: self.first_failed_at,
+            reason: self.reason.clone(),
+            notified_at: self.notified_at,
+        }
+    }
+
+    pub fn pings(&self) -> Pings {
+        Pings {
+            created_at: self.created_at,
+            last_ok_at: self.last_ok_at,
+            started_at: self.started_at,
+            failed_at: self.failed_at,
+            failure: self.failure.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Update {
+    pub id: String,
+    pub down: bool,
+    pub since: i64,
+    pub failures: u32,
+    pub first_failed_at: Option<i64>,
+    pub reason: Option<String>,
+    pub notified_at: Option<i64>,
+}
+
+impl Update {
+    pub fn new(id: &str, status: Status) -> Self {
+        Self {
+            id: id.to_owned(),
+            down: status.down,
+            since: status.since,
+            failures: status.failures,
+            first_failed_at: status.first_failed_at,
+            reason: status.reason,
+            notified_at: status.notified_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Incident {
+    pub id: String,
+    pub since: i64,
+    pub reason: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Changes {
+    pub updates: Vec<Update>,
+    pub removed: Vec<String>,
+    pub opened: Vec<Incident>,
+    pub closed: Vec<String>,
+    pub messages: Vec<(&'static str, Message)>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Delivery {
+    pub id: i64,
+    pub channel: String,
+    pub subject: String,
+    pub body: String,
+    pub created_at: i64,
+    pub attempts: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Pending {
+    pub channel: String,
+    pub subject: String,
+    pub created_at: i64,
+    pub attempts: i64,
+    pub error: Option<String>,
+}
+
+pub enum Ping<'a> {
+    Ok,
+    Start,
+    Fail(&'a str),
+}
+
+impl Store {
+    pub fn open(env: &Env) -> Result<Self> {
+        env.d1("DB").map(Self)
+    }
+
+    fn statement(&self, sql: &str, values: &[JsValue]) -> Result<D1PreparedStatement> {
+        self.0.prepare(sql).bind(values)
+    }
+
+    pub async fn start_run(&self, now: i64) -> Result<bool> {
+        let started = self
+            .statement(
+                "UPDATE runs SET lease_until = ?1 WHERE id = 1 AND lease_until <= ?2 RETURNING id",
+                &[int(now + LEASE), int(now)],
+            )?
+            .first::<i64>(Some("id"))
+            .await?;
+        Ok(started.is_some())
+    }
+
+    pub async fn finish_run(&self, succeeded_at: Option<i64>) -> Result<()> {
+        self.statement(
+            "UPDATE runs SET lease_until = 0, finished_at = coalesce(?1, finished_at) WHERE id = 1",
+            &[succeeded_at.map_or(JsValue::NULL, int)],
+        )?
+        .run()
+        .await?;
+        Ok(())
+    }
+
+    pub async fn last_run(&self) -> Result<Option<i64>> {
+        let row = self
+            .0
+            .prepare("SELECT coalesce(finished_at, 0) AS at FROM runs WHERE id = 1")
+            .first::<i64>(Some("at"))
+            .await?;
+        Ok(row.filter(|at| *at > 0))
+    }
+
+    pub async fn monitors(&self) -> Result<HashMap<String, Row>> {
+        let rows: Vec<Row> = self
+            .0
+            .prepare("SELECT * FROM monitors")
+            .all()
+            .await?
+            .results()?;
+        Ok(rows.into_iter().map(|row| (row.id.clone(), row)).collect())
+    }
+
+    pub async fn apply(&self, changes: &Changes, now: i64) -> Result<()> {
+        let mut batch = Vec::new();
+        if !changes.updates.is_empty() {
+            batch.push(self.statement(
+                "INSERT INTO monitors (id, created_at, down, since, failures, first_failed_at, reason, notified_at)
+                 SELECT value ->> 'id', ?2, value ->> 'down', value ->> 'since', value ->> 'failures',
+                        value ->> 'first_failed_at', value ->> 'reason', value ->> 'notified_at'
+                 FROM json_each(?1) WHERE true
+                 ON CONFLICT (id) DO UPDATE SET
+                   down = excluded.down, since = excluded.since, failures = excluded.failures,
+                   first_failed_at = excluded.first_failed_at, reason = excluded.reason,
+                   notified_at = excluded.notified_at",
+                &[json(&changes.updates)?, int(now)],
+            )?);
+        }
+        if !changes.removed.is_empty() {
+            batch.push(self.statement(
+                "DELETE FROM monitors WHERE id IN (SELECT value FROM json_each(?1))",
+                &[json(&changes.removed)?],
+            )?);
+        }
+        let ended: Vec<_> = changes.closed.iter().chain(&changes.removed).collect();
+        if !ended.is_empty() {
+            batch.push(self.statement(
+                "UPDATE incidents SET ended_at = ?2
+                 WHERE ended_at IS NULL AND monitor_id IN (SELECT value FROM json_each(?1))",
+                &[json(&ended)?, int(now)],
+            )?);
+        }
+        if !changes.opened.is_empty() {
+            batch.push(self.statement(
+                "INSERT INTO incidents (monitor_id, started_at, reason)
+                 SELECT value ->> 'id', value ->> 'since', value ->> 'reason' FROM json_each(?1)",
+                &[json(&changes.opened)?],
+            )?);
+        }
+        for (channel, message) in &changes.messages {
+            batch.push(self.statement(
+                "INSERT INTO outbox (channel, subject, body, created_at, next_attempt_at)
+                 VALUES (?1, ?2, ?3, ?4, ?4)",
+                &[
+                    text(channel),
+                    text(&message.subject),
+                    text(&message.body),
+                    int(now),
+                ],
+            )?);
+        }
+        if !batch.is_empty() {
+            self.0.batch(batch).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn due_deliveries(&self, now: i64) -> Result<Vec<Delivery>> {
+        self.statement(
+            "SELECT id, channel, subject, body, created_at, attempts FROM outbox
+             WHERE next_attempt_at <= ?1 ORDER BY id LIMIT ?2",
+            &[int(now), int(DELIVERIES_PER_RUN)],
+        )?
+        .all()
+        .await?
+        .results()
+    }
+
+    pub async fn delivered(&self, id: i64) -> Result<()> {
+        self.statement("DELETE FROM outbox WHERE id = ?1", &[int(id)])?
+            .run()
+            .await?;
+        Ok(())
+    }
+
+    pub async fn retry_later(&self, delivery: &Delivery, error: &str, now: i64) -> Result<()> {
+        if now - delivery.created_at >= RETRY_FOR {
+            return self.delivered(delivery.id).await;
+        }
+        let exponent = u32::try_from(delivery.attempts).unwrap_or(0).min(6);
+        let delay = (60 * 2_i64.pow(exponent)).min(3600);
+        self.statement(
+            "UPDATE outbox SET attempts = attempts + 1, next_attempt_at = ?2, error = ?3 WHERE id = ?1",
+            &[int(delivery.id), int(now + delay), text(error)],
+        )?
+        .run()
+        .await?;
+        Ok(())
+    }
+
+    pub async fn pending(&self) -> Result<Vec<Pending>> {
+        self.0
+            .prepare("SELECT channel, subject, created_at, attempts, error FROM outbox ORDER BY id")
+            .all()
+            .await?
+            .results()
+    }
+
+    pub async fn ping(&self, id: &str, ping: Ping<'_>, now: i64) -> Result<()> {
+        let (column, failure) = match ping {
+            Ping::Ok => ("last_ok_at = ?2", None),
+            Ping::Start => ("started_at = ?2", None),
+            Ping::Fail(message) => ("failed_at = ?2, failure = ?3", Some(message)),
+        };
+        let insert = self.statement(
+            "INSERT INTO monitors (id, created_at, since) VALUES (?1, ?2, ?2) ON CONFLICT (id) DO NOTHING",
+            &[text(id), int(now)],
+        )?;
+        let mut values = vec![text(id), int(now)];
+        values.extend(failure.map(text));
+        let update = self.statement(
+            &format!("UPDATE monitors SET {column} WHERE id = ?1"),
+            &values,
+        )?;
+        self.0.batch(vec![insert, update]).await?;
+        Ok(())
+    }
+}
+
+fn int(value: i64) -> JsValue {
+    JsValue::from_f64(value as f64)
+}
+
+fn text(value: &str) -> JsValue {
+    JsValue::from_str(value)
+}
+
+fn json<T: Serialize>(value: &T) -> Result<JsValue> {
+    Ok(JsValue::from_str(&serde_json::to_string(value)?))
+}

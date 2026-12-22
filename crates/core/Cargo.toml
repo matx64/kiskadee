@@ -1,0 +1,16 @@
+[package]
+name = "kiskadee-core"
+description = "Configuration, scheduling and alert rules for Kiskadee"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+croner = { version = "5.1", default-features = false, features = ["std", "jiff"] }
+humantime = "2"
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "1"
+url = "2"

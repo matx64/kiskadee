@@ -1,0 +1,132 @@
+use std::collections::{HashMap, HashSet};
+
+use futures_util::{StreamExt, stream};
+use kiskadee_core::{
+    config::Config,
+    message::{Alert, Message},
+    schedule::Pings,
+    status::{Change, Status},
+};
+use worker::{Env, Result, console_error, console_warn};
+
+use crate::{
+    channels::Channel,
+    probe::probe,
+    settings::config,
+    store::{Changes, Incident, Row, Store, Update},
+};
+
+const CONNECTIONS: usize = 6;
+
+pub async fn run(env: &Env, now: i64) -> Result<()> {
+    let config = config()?;
+    let store = Store::open(env)?;
+    if !store.start_run(now).await? {
+        console_warn!("skipped: the previous run is still going");
+        return Ok(());
+    }
+    let result = check_and_alert(env, &config, &store, now).await;
+    store.finish_run(result.is_ok().then_some(now)).await?;
+    result
+}
+
+async fn check_and_alert(env: &Env, config: &Config, store: &Store, now: i64) -> Result<()> {
+    let rows = store.monitors().await?;
+    let changes = evaluate(config, &rows, now).await;
+    store.apply(&changes, now).await?;
+    deliver(env, config, store, now).await
+}
+
+async fn evaluate(config: &Config, rows: &HashMap<String, Row>, now: i64) -> Changes {
+    let checks: Vec<_> = stream::iter(&config.sites)
+        .map(probe)
+        .buffered(CONNECTIONS)
+        .collect()
+        .await;
+
+    let mut changes = Changes::default();
+    let mut alerts = Vec::new();
+    let mut advance = |id: &str, name: &str, url: Option<String>, check, failures| {
+        let row = rows.get(id);
+        let status = row.map_or_else(|| Status::up(now), Row::status);
+        let (next, change) = status.advance(check, failures, config.remind_every, now);
+        if row.is_none() || next != status {
+            changes.updates.push(Update::new(id, next));
+        }
+        let Some(change) = change else { return };
+        match &change {
+            Change::Down { reason, since } => changes.opened.push(Incident {
+                id: id.to_owned(),
+                since: *since,
+                reason: reason.clone(),
+            }),
+            Change::Recovered { .. } => changes.closed.push(id.to_owned()),
+            Change::StillDown { .. } => {}
+        }
+        alerts.push(Alert {
+            name: name.to_owned(),
+            url,
+            change,
+        });
+    };
+
+    for (site, check) in config.sites.iter().zip(checks) {
+        let url = Some(site.url.to_string());
+        advance(&site.id, &site.name, url, check, site.failures);
+    }
+    for job in &config.jobs {
+        let pings = rows.get(&job.id).map_or_else(
+            || Pings {
+                created_at: now,
+                ..Pings::default()
+            },
+            Row::pings,
+        );
+        advance(&job.id, &job.name, None, job.rules.check(&pings, now), 1);
+    }
+
+    let known: HashSet<_> = config
+        .sites
+        .iter()
+        .map(|site| &site.id)
+        .chain(config.jobs.iter().map(|job| &job.id))
+        .collect();
+    changes.removed = rows
+        .keys()
+        .filter(|id| !known.contains(id))
+        .cloned()
+        .collect();
+    if let Some(message) = Message::new(&alerts, &config.timezone) {
+        changes.messages = Channel::enabled(config)
+            .into_iter()
+            .map(|channel| (channel.name(), message.clone()))
+            .collect();
+    }
+    changes
+}
+
+async fn deliver(env: &Env, config: &Config, store: &Store, now: i64) -> Result<()> {
+    let channels = Channel::enabled(config);
+    for delivery in store.due_deliveries(now).await? {
+        let Some(channel) = channels
+            .iter()
+            .find(|channel| channel.name() == delivery.channel)
+        else {
+            store.delivered(delivery.id).await?;
+            continue;
+        };
+        let message = Message {
+            subject: delivery.subject.clone(),
+            body: delivery.body.clone(),
+        };
+        let key = format!("kiskadee-{}-{}", delivery.created_at, delivery.id);
+        match channel.send(env, config, &message, &key).await {
+            Ok(()) => store.delivered(delivery.id).await?,
+            Err(error) => {
+                console_error!("{} alert failed: {error}", delivery.channel);
+                store.retry_later(&delivery, &error, now).await?;
+            }
+        }
+    }
+    Ok(())
+}

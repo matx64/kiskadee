@@ -1,0 +1,22 @@
+timezone = "UTC"
+remind_every = "6h"
+
+[telegram]
+chat_id = 123456789
+
+[email]
+from = "Kiskadee <alerts@example.com>"
+to = ["you@example.com"]
+
+[[site]]
+id = "website"
+name = "Website"
+url = "https://example.com"
+contains = "Example Domain"
+
+[[job]]
+id = "nightly-backup"
+name = "Nightly backup"
+cron = "0 3 * * *"
+grace = "30m"
+max_runtime = "1h"

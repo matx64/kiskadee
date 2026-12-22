@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "devDependencies": {
+    "kiskadee": "file:../npm",
+    "wrangler": "^4.177.0"
+  }
+}
