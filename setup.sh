@@ -524,6 +524,10 @@ async function sendTest(url, key) {
       results = JSON.parse(await response.text());
     } catch (error) {
       problem = response ? `HTTP ${response.status}` : (error.cause?.message ?? error.message);
+      if (response?.status === 401) {
+        say("Kiskadee refused the key. KISKADEE_KEY in .env isn't the deployed one.");
+        return;
+      }
       continue;
     }
     for (const [channel, result] of Object.entries(results)) say(`${channel}: ${result}`);
