@@ -6,6 +6,7 @@ use wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, Env, Result};
 
 const DELIVERIES_PER_CHANNEL: i64 = 4;
+const DELIVERIES_PER_RUN: i64 = 8;
 const RETRY_FOR: i64 = 24 * 3600;
 const MAX_RETRY_DELAY: i64 = 600;
 
@@ -296,17 +297,22 @@ impl Store {
 
     pub async fn due_deliveries(&self, now: i64) -> Result<Vec<Delivery>> {
         self.statement(
-            "SELECT id, channel, subject, body, created_at, attempts FROM outbox
+            "SELECT id, channel, subject, body, created_at, attempts, (
+               SELECT count(*) FROM outbox AS older
+               WHERE older.channel = outbox.channel AND older.id < outbox.id
+             ) AS position FROM outbox
              WHERE NOT EXISTS (
                SELECT 1 FROM outbox AS older
                WHERE older.channel = outbox.channel AND older.id <= outbox.id AND older.next_attempt_at > ?1
              )
-             AND (
-               SELECT count(*) FROM outbox AS older
-               WHERE older.channel = outbox.channel AND older.id < outbox.id
-             ) < ?2
-             ORDER BY id",
-            &[int(now), int(DELIVERIES_PER_CHANNEL)],
+             AND position < ?2
+             ORDER BY position, id
+             LIMIT ?3",
+            &[
+                int(now),
+                int(DELIVERIES_PER_CHANNEL),
+                int(DELIVERIES_PER_RUN),
+            ],
         )?
         .all()
         .await?

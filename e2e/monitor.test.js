@@ -15,7 +15,7 @@ const wrangler = path.join(here, "node_modules/.bin/wrangler");
 const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
 
 const site = { status: 200, headers: {}, body: "all good", delay: 0 };
-const outside = { telegramDown: false, telegram: [], email: [] };
+const outside = { telegramDown: false, telegram: [], email: [], hooks: {} };
 let server, worker, directory, base;
 
 before(async () => {
@@ -45,6 +45,9 @@ before(async () => {
     } else if (request.url === "/emails" && request.headers.authorization === "Bearer RESEND") {
       outside.email.push(JSON.parse(body));
       response.end(JSON.stringify({ id: "email" }));
+    } else if (request.url.startsWith("/hooks/")) {
+      outside.hooks[request.url.slice(7)] = JSON.parse(body);
+      response.writeHead(204).end();
     } else {
       response.writeHead(404).end("{}");
     }
@@ -63,7 +66,8 @@ before(async () => {
   );
   await writeFile(
     path.join(directory, ".dev.vars"),
-    `KISKADEE_KEY=${KEY}\nTELEGRAM_BOT_TOKEN=TELEGRAM\nRESEND_API_KEY=RESEND\n`,
+    `KISKADEE_KEY=${KEY}\nTELEGRAM_BOT_TOKEN=TELEGRAM\nRESEND_API_KEY=RESEND\n` +
+      `DISCORD_WEBHOOK_URL=${mock}/hooks/discord\nSLACK_WEBHOOK_URL=${mock}/hooks/slack\nWEBHOOK_URL=${mock}/hooks/any\n`,
   );
   await writeFile(
     path.join(directory, "kiskadee.toml"),
@@ -74,6 +78,9 @@ chat_id = 42
 [email]
 from = "alerts@example.com"
 to = ["me@example.com"]
+[discord]
+[slack]
+[webhook]
 [status_page]
 title = "Example"
 [[site]]
@@ -191,9 +198,15 @@ test("a monitor reports each outage once on every channel", async () => {
   const [backup, other] = status.monitors.slice(1).map((job) => job.ping_url);
 
   assert.equal(await code(other.replace("/other/", "/backup/")), 404);
-  assert.equal(await code(`${backup}/fail`, { method: "POST", body: "disk full" }), 200);
+  assert.equal(await code(`${backup}/fail`, { method: "POST", body: "disk <full> & more" }), 200);
   await run(9);
-  assert.match(outside.telegram[0].text, /reported a failure: disk full/);
+  assert.match(outside.telegram[0].text, /reported a failure: disk <full> & more/);
+  const { discord, slack, any } = outside.hooks;
+  assert.match(discord.content, /reported a failure: disk <full> & more/);
+  assert.deepEqual(discord.allowed_mentions, { parse: [] });
+  assert.match(slack.text, /reported a failure: disk &lt;full&gt; &amp; more/);
+  assert.equal(any.title, "🔴 Backup is down");
+  assert.match(any.message, /reported a failure: disk <full> & more/);
   assert.deepEqual(received(), both("🔴 Backup is down"));
   assert.equal(await code(backup), 200);
   await run(10);

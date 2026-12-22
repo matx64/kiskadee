@@ -9,30 +9,50 @@ use frankenstein::{
 use futures_util::future::{Either, select};
 use kiskadee_core::{
     config::{ChatId, Config, Email, Telegram},
-    message::Message,
+    message::{Message, shorten},
 };
 use resend_rs::{ConfigBuilder, Resend, types::CreateEmailBaseOptions};
-use worker::{Date, Delay, Env};
+use serde_json::{Value, json};
+use url::Url;
+use worker::{Date, Delay, Env, Fetch, Headers, Method, Request, RequestInit, RequestRedirect};
+
+use crate::probe::{USER_AGENT, read_up_to};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_DISCORD: usize = 1900;
+const DISCORD_NO_PREVIEWS: u32 = 1 << 2;
+const MAX_ANSWER: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Channel {
     Telegram,
     Email,
+    Discord,
+    Slack,
+    Webhook,
 }
 
 impl Channel {
     pub fn enabled(config: &Config) -> Vec<Self> {
-        let telegram = config.telegram.as_ref().map(|_| Self::Telegram);
-        let email = config.email.as_ref().map(|_| Self::Email);
-        telegram.into_iter().chain(email).collect()
+        [
+            (Self::Telegram, config.telegram.is_some()),
+            (Self::Email, config.email.is_some()),
+            (Self::Discord, config.discord.is_some()),
+            (Self::Slack, config.slack.is_some()),
+            (Self::Webhook, config.webhook.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(channel, enabled)| enabled.then_some(channel))
+        .collect()
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Telegram => "telegram",
             Self::Email => "email",
+            Self::Discord => "discord",
+            Self::Slack => "slack",
+            Self::Webhook => "webhook",
         }
     }
 
@@ -47,6 +67,9 @@ impl Channel {
             match (self, &config.telegram, &config.email) {
                 (Self::Telegram, Some(telegram), _) => send_telegram(env, telegram, message).await,
                 (Self::Email, _, Some(email)) => send_email(env, email, message, key).await,
+                (Self::Discord, ..) => send_discord(env, message, key).await,
+                (Self::Slack, ..) => send_slack(env, message, key).await,
+                (Self::Webhook, ..) => send_webhook(env, message, key).await,
                 _ => Err("not configured".to_owned()),
             }
         });
@@ -120,6 +143,67 @@ async fn send_email(env: &Env, email: &Email, message: &Message, key: &str) -> R
         .await
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+async fn send_discord(env: &Env, message: &Message, key: &str) -> Result<(), String> {
+    let payload = json!({
+        "content": shorten(&message.body, MAX_DISCORD),
+        "allowed_mentions": { "parse": [] },
+        "flags": DISCORD_NO_PREVIEWS,
+    });
+    post(env, "DISCORD_WEBHOOK_URL", &payload, key).await
+}
+
+async fn send_slack(env: &Env, message: &Message, key: &str) -> Result<(), String> {
+    let text = message
+        .body
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let payload = json!({ "text": text, "unfurl_links": false });
+    post(env, "SLACK_WEBHOOK_URL", &payload, key).await
+}
+
+async fn send_webhook(env: &Env, message: &Message, key: &str) -> Result<(), String> {
+    let payload = json!({ "title": message.subject, "message": message.body });
+    post(env, "WEBHOOK_URL", &payload, key).await
+}
+
+async fn post(env: &Env, name: &str, payload: &Value, key: &str) -> Result<(), String> {
+    let url = secret(env, name)?;
+    let url = Url::parse(url.trim())
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .ok_or_else(|| format!("{name} isn't a URL"))?;
+    let request = || {
+        let headers = Headers::new();
+        headers.set("content-type", "application/json")?;
+        headers.set("user-agent", USER_AGENT)?;
+        headers.set("idempotency-key", key)?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(headers)
+            .with_redirect(RequestRedirect::Manual)
+            .with_body(Some(payload.to_string().into()));
+        Request::new_with_init(url.as_str(), &init)
+    };
+    let request = request().map_err(|_| format!("{name} isn't a valid URL"))?;
+    let mut response = Fetch::Request(request)
+        .send()
+        .await
+        .map_err(|_| format!("couldn't connect to the address in {name}"))?;
+    let status = response.status_code();
+    if (200..300).contains(&status) {
+        return Ok(());
+    }
+    let answer = match response.stream() {
+        Ok(stream) => read_up_to(stream, MAX_ANSWER).await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    match String::from_utf8_lossy(&answer).trim() {
+        "" => Err(format!("returned {status}")),
+        answer => Err(format!("returned {status}: {answer}")),
+    }
 }
 
 fn secret(env: &Env, name: &str) -> Result<String, String> {
