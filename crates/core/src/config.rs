@@ -24,6 +24,9 @@ pub struct Config {
     pub remind_every: Option<i64>,
     pub telegram: Option<Telegram>,
     pub email: Option<Email>,
+    pub discord: Option<Webhook>,
+    pub slack: Option<Webhook>,
+    pub webhook: Option<Webhook>,
     pub status_page: Option<StatusPage>,
     pub sites: Vec<Site>,
     pub jobs: Vec<Job>,
@@ -48,6 +51,10 @@ pub struct Email {
     pub from: String,
     pub to: Vec<String>,
 }
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Webhook {}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -89,6 +96,9 @@ struct RawConfig {
     max_sites: Option<usize>,
     telegram: Option<Telegram>,
     email: Option<Email>,
+    discord: Option<Webhook>,
+    slack: Option<Webhook>,
+    webhook: Option<Webhook>,
     status_page: Option<StatusPage>,
     #[serde(default)]
     site: Vec<RawSite>,
@@ -145,8 +155,15 @@ impl Config {
 
 impl RawConfig {
     fn validate(self) -> Result<Config, String> {
-        if self.telegram.is_none() && self.email.is_none() {
-            return Err("add a [telegram] or [email] section to receive alerts".to_owned());
+        let webhooks = [&self.discord, &self.slack, &self.webhook];
+        if self.telegram.is_none()
+            && self.email.is_none()
+            && webhooks.iter().all(|webhook| webhook.is_none())
+        {
+            return Err(
+                "add a [telegram], [email], [discord], [slack] or [webhook] section to receive alerts"
+                    .to_owned(),
+            );
         }
         if self.email.as_ref().is_some_and(|email| email.to.is_empty()) {
             return Err("email: `to` needs at least one address".to_owned());
@@ -204,6 +221,9 @@ impl RawConfig {
             remind_every,
             telegram: self.telegram,
             email: self.email,
+            discord: self.discord,
+            slack: self.slack,
+            webhook: self.webhook,
             status_page: self.status_page,
             sites: self
                 .site
@@ -341,11 +361,15 @@ mod tests {
     #[test]
     fn rejects_configs_that_would_fail_silently() {
         for (body, expected) in [
-            (SITE.to_owned(), "add a [telegram] or [email]"),
+            (SITE.to_owned(), "add a [telegram], [email]"),
             (TELEGRAM.to_owned(), "at least one [[site]] or [[job]]"),
             (
                 format!("{TELEGRAM}{SITE}expected = 200"),
                 "unknown field `expected`",
+            ),
+            (
+                format!("[discord]\nurl = \"https://discord.com\"\n{SITE}"),
+                "unknown field `url`",
             ),
             (
                 format!("{TELEGRAM}{SITE}{SITE}"),
