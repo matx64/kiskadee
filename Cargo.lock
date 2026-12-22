@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "kiskadee-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "croner",
  "humantime",
@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "kiskadee-worker"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "frankenstein",
  "futures-util",
