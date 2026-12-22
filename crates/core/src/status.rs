@@ -27,6 +27,11 @@ impl Status {
         }
     }
 
+    pub fn unannounced(&self) -> Option<String> {
+        let waiting = self.down && self.notified_at.is_none();
+        waiting.then(|| self.reason.clone().unwrap_or_default())
+    }
+
     pub fn advance(
         &self,
         check: Result<(), String>,
@@ -154,9 +159,10 @@ mod tests {
             })
         };
         let recovered = |down_for| Some(Change::Recovered { down_for });
-        for (name, muted_until, steps) in [
+        for (name, already_down, muted_until, steps) in [
             (
                 "an outage that outlasts the mute is reported when it ends",
+                false,
                 180,
                 vec![
                     (60, fail(), None),
@@ -168,6 +174,7 @@ mod tests {
             ),
             (
                 "an outage inside the mute stays silent",
+                false,
                 180,
                 vec![
                     (60, fail(), None),
@@ -178,6 +185,7 @@ mod tests {
             ),
             (
                 "a known outage is repeated once when the mute ends, even without reminders",
+                true,
                 300,
                 vec![
                     (0, fail(), None),
@@ -187,6 +195,7 @@ mod tests {
             ),
             (
                 "the recovery of a known outage is reported during the mute",
+                true,
                 300,
                 vec![
                     (60, Ok(()), recovered(160)),
@@ -196,7 +205,7 @@ mod tests {
             ),
         ] {
             let mut status = Status::up(-200);
-            if name.contains("known") {
+            if already_down {
                 (status, _) = status.advance(fail(), 1, None, None, -100);
             }
             for (now, check, expected) in steps {
