@@ -266,7 +266,7 @@ pub fn monitors(config: &Config, overview: &Overview, pending: &[Pending]) -> Ht
                             td {
                                 (status(monitor.state))
                                 @if let Some(until) = monitor.muted_until {
-                                    div.kk-small.kk-muted { "Muted for " (span(until - now)) }
+                                    div.kk-small.kk-muted { "Muted, " (span(until - now)) " left" }
                                 }
                             }
                             td.kk-wide.app-bars-cell {
