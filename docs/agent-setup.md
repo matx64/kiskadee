@@ -22,7 +22,7 @@ Ask in one message:
 
 - Which site URLs to check.
 - Which scheduled jobs to watch, and how often each one runs.
-- Whether alerts go to Telegram, email or both. For email, ask for the sender, which must be on a domain verified in [Resend](https://resend.com), and the recipient.
+- Whether alerts go to Telegram, email, Discord, Slack or another service by webhook. They can choose more than one. For email, ask for the sender, which must be on a domain verified in [Resend](https://resend.com), and the recipient.
 - Their time zone, if you can't read it from the computer.
 
 Request each URL. Kiskadee doesn't follow redirects and expects a 2xx status, so use the final URL. Tell the user about any URL that fails.
@@ -33,7 +33,7 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' <url>
 
 ## 3. Write the files
 
-Write `kiskadee.toml`. Leave out the channels and jobs the user doesn't want. Every key is in [configuration.md](https://raw.githubusercontent.com/matx64/kiskadee/main/docs/configuration.md).
+Write `kiskadee.toml`. Leave out the channels and jobs the user doesn't want. Discord, Slack and webhook channels are a section without keys: `[discord]`, `[slack]` or `[webhook]`. Every key is in [configuration.md](https://raw.githubusercontent.com/matx64/kiskadee/main/docs/configuration.md).
 
 ```toml
 timezone = "America/Sao_Paulo"
@@ -56,7 +56,7 @@ name = "Nightly backup"
 cron = "0 3 * * *"
 ```
 
-If `.env` doesn't exist, create it with mode 600 and the empty lines the user must fill:
+If `.env` doesn't exist, create it with mode 600 and one empty line for `KISKADEE_KEY` and for each channel the user chose: `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `DISCORD_WEBHOOK_URL`, `SLACK_WEBHOOK_URL` or `WEBHOOK_URL`. For Telegram and email:
 
 ```sh
 (umask 077 && printf 'TELEGRAM_BOT_TOKEN=\nRESEND_API_KEY=\nKISKADEE_KEY=\n' > .env)
@@ -70,6 +70,9 @@ Give the user the full path of `.env` and ask them to do this, then wait:
 
 - **Telegram:** create a bot with [@BotFather](https://t.me/BotFather), put its token in `TELEGRAM_BOT_TOKEN`, and send the bot any message.
 - **Email:** create an API key with sending access in Resend and put it in `RESEND_API_KEY`.
+- **Discord:** in the settings of the channel, open Integrations > Webhooks, create one and put its URL in `DISCORD_WEBHOOK_URL`.
+- **Slack:** create an [incoming webhook](https://api.slack.com/messaging/webhooks) and put its URL in `SLACK_WEBHOOK_URL`.
+- **Webhook:** put the address in `WEBHOOK_URL`. Kiskadee posts `{"title": "...", "message": "..."}` to it.
 
 For Telegram, read the chat ID without printing the token, confirm the name with the user, and put the ID in `kiskadee.toml`:
 
@@ -115,4 +118,4 @@ It downloads the other files, creates the database, deploys and sends a test ale
 - The dashboard URL. They sign in with `KISKADEE_KEY` from `.env` and should keep a copy of it in a password manager.
 - What you monitor, and anything that is down or that you couldn't check.
 - For each job, that its page in the dashboard shows the URL it must call. See [Jobs](https://github.com/matx64/kiskadee/blob/main/docs/jobs.md). Until the job calls it, Kiskadee can't confirm that it runs.
-- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder.
+- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder. To add a channel, also put its secret in `.env` and run the setup script again instead.

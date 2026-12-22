@@ -28,7 +28,29 @@ import { parseEnv } from "node:util";
 
 const REPOSITORY = "matx64/kiskadee";
 const NO_DATABASE = "00000000-0000-0000-0000-000000000000";
-const SECRETS = ["TELEGRAM_BOT_TOKEN", "RESEND_API_KEY", "KISKADEE_KEY"];
+const CHANNELS = {
+  telegram: { label: "Telegram", secret: "TELEGRAM_BOT_TOKEN" },
+  email: { label: "Email", secret: "RESEND_API_KEY" },
+  discord: {
+    label: "Discord",
+    secret: "DISCORD_WEBHOOK_URL",
+    help: "In the settings of the Discord channel, open Integrations > Webhooks, create one and copy its URL.",
+    url: /^https:\/\/([a-z]+\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+(\?thread_id=\d+)?$/,
+  },
+  slack: {
+    label: "Slack",
+    secret: "SLACK_WEBHOOK_URL",
+    help: "Create an app with an incoming webhook and copy its URL: https://api.slack.com/messaging/webhooks",
+    url: /^https:\/\/hooks\.slack(-gov)?\.com\/\S+$/,
+  },
+  webhook: {
+    label: "Another service, by webhook",
+    secret: "WEBHOOK_URL",
+    help: 'Kiskadee sends a POST request with {"title": "...", "message": "..."} as JSON.',
+    url: /^https?:\/\/[^\s"'`#]+$/,
+  },
+};
+const SECRETS = [...Object.values(CHANNELS).map(({ secret }) => secret), "KISKADEE_KEY"];
 const temporary = process.env.KISKADEE_TEMPORARY;
 
 class Stop extends Error {}
@@ -317,6 +339,25 @@ function askEmail(secrets) {
   };
 }
 
+function askWebhook({ label, secret, help, url }, secrets) {
+  say(help);
+  while (!url.test(secrets[secret])) {
+    if (secrets[secret]) say(`That isn't a webhook URL for ${label}.`);
+    secrets[secret] = ask("Webhook URL (hidden):", { secret: true });
+  }
+}
+
+function askChannels() {
+  const names = Object.keys(CHANNELS);
+  say("Where do you want to get alerts?");
+  names.forEach((name, index) => say(`  ${index + 1}. ${CHANNELS[name].label}`));
+  for (;;) {
+    const answers = ask("One or more numbers, such as 1 or 1,3:").split(/[\s,]+/).filter(Boolean);
+    const chosen = answers.map((answer) => names[Number(answer) - 1]);
+    if (chosen.length > 0 && chosen.every(Boolean)) return names.filter((name) => chosen.includes(name));
+  }
+}
+
 function identifier(text, used) {
   const base =
     text
@@ -425,22 +466,24 @@ function askTimezone() {
 
 async function askConfig(secrets) {
   step("Alerts");
-  let chat;
-  let email;
-  while (!chat && !email) {
-    say("Telegram needs a bot. Create one with https://t.me/BotFather and copy its token.");
-    if (confirm("Get alerts on Telegram?")) chat = await askTelegram(secrets);
-    say("Email needs a free Resend account, a verified domain and an API key: https://resend.com");
-    if (confirm("Get alerts by email?", !chat)) email = askEmail(secrets);
-    if (!chat && !email) say("Choose at least one.");
+  const channels = [];
+  for (const name of askChannels()) {
+    say(`\n${CHANNELS[name].label}`);
+    if (name === "telegram") {
+      say("Create a bot with https://t.me/BotFather and copy its token.");
+      channels.push(`[telegram]\nchat_id = ${await askTelegram(secrets)}\n`);
+    } else if (name === "email") {
+      say("You need a free Resend account, a verified domain and an API key: https://resend.com");
+      const { from, to } = askEmail(secrets);
+      channels.push(`[email]\nfrom = ${JSON.stringify(`Kiskadee <${from}>`)}\nto = [${JSON.stringify(to)}]\n`);
+    } else {
+      askWebhook(CHANNELS[name], secrets);
+      channels.push(`[${name}]\n`);
+    }
   }
   const monitors = await askMonitors();
   const timezone = askTimezone();
-  const sections = [`timezone = ${JSON.stringify(timezone)}\n`];
-  if (chat) sections.push(`[telegram]\nchat_id = ${chat}\n`);
-  if (email) {
-    sections.push(`[email]\nfrom = ${JSON.stringify(`Kiskadee <${email.from}>`)}\nto = [${JSON.stringify(email.to)}]\n`);
-  }
+  const sections = [`timezone = ${JSON.stringify(timezone)}\n`, ...channels];
   fs.writeFileSync("kiskadee.toml", [...sections, ...monitors].join("\n"));
 }
 
@@ -465,20 +508,31 @@ function saveSecrets(secrets) {
 
 async function completeSecrets(secrets, deployed) {
   const config = read("kiskadee.toml");
-  const missing = [
-    ["telegram", "TELEGRAM_BOT_TOKEN"],
-    ["email", "RESEND_API_KEY"],
-  ].filter(
-    ([section, name]) =>
-      new RegExp(`^\\s*\\[${section}\\]`, "m").test(config) &&
-      !secrets[name] &&
-      !deployed?.includes(name),
-  );
+  const missing = Object.entries(CHANNELS)
+    .filter(
+      ([section, { secret }]) =>
+        new RegExp(`^\\s*\\[${section}\\]`, "m").test(config) &&
+        !secrets[secret] &&
+        !deployed?.includes(secret),
+    )
+    .map(([, channel]) => channel);
   if (missing.length > 0 && !terminal) {
-    stop(`Add ${missing.map(([, name]) => name).join(" and ")} to ${path.resolve(".env")}, then run this again.`);
+    stop(`Add ${missing.map(({ secret }) => secret).join(" and ")} to ${path.resolve(".env")}, then run this again.`);
   }
-  for (const [, name] of missing) {
-    while (!secrets[name]) secrets[name] = ask(`${name} (hidden):`, { secret: true });
+  for (const [section, { label, secret, url }] of Object.entries(CHANNELS)) {
+    const used = new RegExp(`^\\s*\\[${section}\\]`, "m").test(config);
+    if (used && url && secrets[secret] && !url.test(secrets[secret])) {
+      say(`${secret} doesn't look like a webhook URL for ${label}. Send a test from the Alerts page to check it.`);
+    }
+  }
+  for (const channel of missing) {
+    if (channel.url) {
+      say(`\n${channel.label}`);
+      askWebhook(channel, secrets);
+    }
+    while (!secrets[channel.secret]) {
+      secrets[channel.secret] = ask(`${channel.secret} (hidden):`, { secret: true });
+    }
   }
   if (secrets.KISKADEE_KEY && secrets.KISKADEE_KEY.length < 32) {
     stop("KISKADEE_KEY needs at least 32 characters. Leave it empty in .env to generate one.");

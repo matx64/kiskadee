@@ -9,30 +9,49 @@ use frankenstein::{
 use futures_util::future::{Either, select};
 use kiskadee_core::{
     config::{ChatId, Config, Email, Telegram},
-    message::Message,
+    message::{Message, fit},
 };
 use resend_rs::{ConfigBuilder, Resend, types::CreateEmailBaseOptions};
-use worker::{Date, Delay, Env};
+use serde_json::{Value, json};
+use url::Url;
+use worker::{Date, Delay, Env, Fetch, Headers, Method, Request, RequestInit, RequestRedirect};
+
+use crate::probe::USER_AGENT;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_DISCORD: usize = 1800;
+const DISCORD_NO_PREVIEWS: u32 = 1 << 2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Channel {
     Telegram,
     Email,
+    Discord,
+    Slack,
+    Webhook,
 }
 
 impl Channel {
     pub fn enabled(config: &Config) -> Vec<Self> {
-        let telegram = config.telegram.as_ref().map(|_| Self::Telegram);
-        let email = config.email.as_ref().map(|_| Self::Email);
-        telegram.into_iter().chain(email).collect()
+        [
+            (Self::Telegram, config.telegram.is_some()),
+            (Self::Email, config.email.is_some()),
+            (Self::Discord, config.discord.is_some()),
+            (Self::Slack, config.slack.is_some()),
+            (Self::Webhook, config.webhook.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(channel, enabled)| enabled.then_some(channel))
+        .collect()
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Telegram => "telegram",
             Self::Email => "email",
+            Self::Discord => "discord",
+            Self::Slack => "slack",
+            Self::Webhook => "webhook",
         }
     }
 
@@ -47,6 +66,9 @@ impl Channel {
             match (self, &config.telegram, &config.email) {
                 (Self::Telegram, Some(telegram), _) => send_telegram(env, telegram, message).await,
                 (Self::Email, _, Some(email)) => send_email(env, email, message, key).await,
+                (Self::Discord, ..) => send_discord(env, message, key).await,
+                (Self::Slack, ..) => send_slack(env, message, key).await,
+                (Self::Webhook, ..) => send_webhook(env, message, key).await,
                 _ => Err("not configured".to_owned()),
             }
         });
@@ -120,6 +142,88 @@ async fn send_email(env: &Env, email: &Email, message: &Message, key: &str) -> R
         .await
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+async fn send_discord(env: &Env, message: &Message, key: &str) -> Result<(), String> {
+    let mut url = webhook_url(env, "DISCORD_WEBHOOK_URL")?;
+    url.query_pairs_mut().append_pair("wait", "true");
+    let escaped = Message {
+        subject: escape_markdown(&message.subject),
+        body: escape_markdown(&message.body),
+    };
+    let payload = json!({
+        "content": fit(&escaped, MAX_DISCORD),
+        "allowed_mentions": { "parse": [] },
+        "flags": DISCORD_NO_PREVIEWS,
+    });
+    post(&url, &payload, key).await
+}
+
+async fn send_slack(env: &Env, message: &Message, key: &str) -> Result<(), String> {
+    let text = message
+        .body
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let payload = json!({
+        "text": text,
+        "mrkdwn": false,
+        "unfurl_links": false,
+        "unfurl_media": false,
+    });
+    let url = webhook_url(env, "SLACK_WEBHOOK_URL")?;
+    post(&url, &payload, key).await
+}
+
+async fn send_webhook(env: &Env, message: &Message, key: &str) -> Result<(), String> {
+    let payload = json!({ "title": message.subject, "message": message.body });
+    let url = webhook_url(env, "WEBHOOK_URL")?;
+    post(&url, &payload, key).await
+}
+
+fn escape_markdown(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for word in text.split_inclusive([' ', '\n']) {
+        let is_url = word.starts_with("http://") || word.starts_with("https://");
+        for letter in word.chars() {
+            if !is_url && matches!(letter, '\\' | '*' | '_' | '~' | '`' | '|') {
+                escaped.push('\\');
+            }
+            escaped.push(letter);
+        }
+    }
+    escaped
+}
+
+fn webhook_url(env: &Env, name: &str) -> Result<Url, String> {
+    Url::parse(secret(env, name)?.trim())
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .ok_or_else(|| format!("{name} isn't a URL"))
+}
+
+async fn post(url: &Url, payload: &Value, key: &str) -> Result<(), String> {
+    let request = || {
+        let headers = Headers::new();
+        headers.set("content-type", "application/json")?;
+        headers.set("user-agent", USER_AGENT)?;
+        headers.set("idempotency-key", key)?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(headers)
+            .with_redirect(RequestRedirect::Manual)
+            .with_body(Some(payload.to_string().into()));
+        Request::new_with_init(url.as_str(), &init)
+    };
+    let request = request().map_err(|_| "the webhook URL isn't valid".to_owned())?;
+    let response = Fetch::Request(request)
+        .send()
+        .await
+        .map_err(|_| "couldn't connect to the webhook".to_owned())?;
+    match response.status_code() {
+        200..300 => Ok(()),
+        status => Err(format!("returned {status}")),
+    }
 }
 
 fn secret(env: &Env, name: &str) -> Result<String, String> {

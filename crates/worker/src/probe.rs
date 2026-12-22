@@ -7,7 +7,7 @@ use worker::{
 };
 
 const MAX_BODY: usize = 1024 * 1024;
-const USER_AGENT: &str = concat!(
+pub const USER_AGENT: &str = concat!(
     "kiskadee/",
     env!("CARGO_PKG_VERSION"),
     " (+https://github.com/matx64/kiskadee)"

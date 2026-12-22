@@ -1,6 +1,6 @@
 # Setup
 
-You need a [Cloudflare account](https://dash.cloudflare.com/sign-up), [Node.js](https://nodejs.org) 22.19 or later, and at least one alert channel: [Telegram](#telegram) or [email](#email). The script runs on macOS, Linux and WSL.
+You need a [Cloudflare account](https://dash.cloudflare.com/sign-up), [Node.js](https://nodejs.org) 22.19 or later, and at least one alert channel: [Telegram](#telegram), [email](#email), [Discord](#discord), [Slack](#slack) or a [webhook](#webhook). The script runs on macOS, Linux and WSL.
 
 ## Set up with the script
 
@@ -35,7 +35,7 @@ You can keep the folder in a private Git repository. Store a copy of `KISKADEE_K
 
 2. Edit `kiskadee.toml`. See [Configuration](configuration.md).
 
-3. Put `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY` or both in `.env`. Leave `KISKADEE_KEY` empty and the script generates it.
+3. Put the secret of each channel you use in `.env`. The sections below say how to get it. Leave `KISKADEE_KEY` empty and the script generates it.
 
 4. Run the script in the same folder. It asks nothing that the files already answer.
 
@@ -65,7 +65,7 @@ After you edit `kiskadee.toml`, deploy it:
 npm run deploy
 ```
 
-To change the Telegram token or the Resend key, edit `.env` and run the setup script again in the folder.
+To add a channel or change its secret, edit `kiskadee.toml` and `.env`, then run the setup script again in the folder. After that, send a test alert from the Alerts page.
 
 The script never replaces a `KISKADEE_KEY` that is already deployed, because a new key signs you out and changes the ping URL of every job. To change it, run `npx wrangler secret put KISKADEE_KEY` and put the same value in `.env`.
 
@@ -82,6 +82,26 @@ For a channel, add the bot as an administrator and use `chat_id = "@channel"`.
 1. Verify your domain in [Resend](https://resend.com).
 2. Create an API key with sending access. This is `RESEND_API_KEY`.
 3. Set `from` in `kiskadee.toml` to an address on that domain.
+
+## Discord
+
+1. In the settings of the channel, open Integrations > Webhooks, create a webhook and copy its URL. This is `DISCORD_WEBHOOK_URL`.
+2. Add a line with `[discord]` at the end of `kiskadee.toml`.
+
+## Slack
+
+1. Create an app with an [incoming webhook](https://api.slack.com/messaging/webhooks) for the channel and copy its URL. This is `SLACK_WEBHOOK_URL`.
+2. Add a line with `[slack]` at the end of `kiskadee.toml`.
+
+## Webhook
+
+Use this for any other service that accepts JSON over HTTP. Put its address in `WEBHOOK_URL`, and add a line with `[webhook]` at the end of `kiskadee.toml`. Kiskadee sends each alert as a `POST` request:
+
+```json
+{ "title": "🔴 API is down", "message": "🔴 API is down\nReason: returned 503\nSince: 22 Dec 2026, 16:52 UTC\nhttps://api.example.com/health" }
+```
+
+Any 2xx answer means the alert arrived. After any other answer Kiskadee sends it again, for up to 24 hours. Each attempt has the same `Idempotency-Key` header, so you can ignore repeats. [Gotify](https://gotify.net) accepts this format directly, with `https://<your server>/message?token=<app token>` as the address. Set the default priority of the app in Gotify to 4 or more, or your phone stays silent.
 
 ## Custom domain
 

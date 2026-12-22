@@ -485,6 +485,9 @@ pub fn alerts(
                     @if let Some(email) = &config.email {
                         (row("email", "Email", email.to.join(", ")))
                     }
+                    @if config.discord.is_some() { (row("discord", "Discord", "The address in DISCORD_WEBHOOK_URL".to_owned())) }
+                    @if config.slack.is_some() { (row("slack", "Slack", "The address in SLACK_WEBHOOK_URL".to_owned())) }
+                    @if config.webhook.is_some() { (row("webhook", "Webhook", "The address in WEBHOOK_URL".to_owned())) }
                 }
             }
         }

@@ -44,6 +44,9 @@ You need at least one channel, and at least one site or job. Kiskadee stores the
 | `[telegram]` `chat_id` | A number, or `"@channel"`. See [Telegram](setup.md#telegram). |
 | `[email]` `from` | An address on a domain you verified in Resend, such as `"Kiskadee <alerts@example.com>"`. |
 | `[email]` `to` | A list of addresses. |
+| `[discord]` | No keys. See [Discord](setup.md#discord). |
+| `[slack]` | No keys. See [Slack](setup.md#slack). |
+| `[webhook]` | No keys. See [Webhook](setup.md#webhook). |
 
 The secrets aren't in this file. See [Change the setup](setup.md#change-the-setup).
 

@@ -7,7 +7,7 @@
 
 Self-hosted uptime checks, pings and alerts.
 
-Kiskadee tells you on Telegram or by email when a site goes down or a scheduled job doesn't run. It is for people who look after a few sites, servers or side projects and don't want to pay for a monitoring service or keep a server just for it.
+Kiskadee tells you on Telegram, Discord, Slack or by email when a site goes down or a scheduled job doesn't run. It is for people who look after a few sites, servers or side projects and don't want to pay for a monitoring service or keep a server just for it.
 
 It runs on your own Cloudflare account, and the free plan covers up to 40 sites. Because it isn't on your server, it still alerts you when your server stops.
 
@@ -23,7 +23,7 @@ It runs on your own Cloudflare account, and the free plan covers up to 40 sites.
 
 ## Setup
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), [Node.js](https://nodejs.org) 22.19 or later, and a Telegram bot or a [Resend](https://resend.com) account. Choose one way:
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), [Node.js](https://nodejs.org) 22.19 or later, and somewhere to get alerts: Telegram, Discord, Slack, a webhook, or email through [Resend](https://resend.com). Choose one way:
 
 **Script.** It asks what to monitor and where to send alerts, then deploys.
 
@@ -41,7 +41,7 @@ Set up Kiskadee for me. Follow https://raw.githubusercontent.com/matx64/kiskadee
 
 ## Documentation
 
-- [Setup](docs/setup.md): Telegram, email, custom domain, updating, removing
+- [Setup](docs/setup.md): alert channels, custom domain, updating, removing
 - [Configuration](docs/configuration.md): every key in `kiskadee.toml`
 - [Jobs](docs/jobs.md): how a job reports to Kiskadee
 - [Status page and API](docs/status-page-and-api.md)
