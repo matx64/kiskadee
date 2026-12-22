@@ -27,9 +27,15 @@ impl Status {
         }
     }
 
-    pub fn unannounced(&self) -> Option<String> {
-        let waiting = self.down && self.notified_at.is_none();
-        waiting.then(|| self.reason.clone().unwrap_or_default())
+    pub fn check_while_running(&self, last_ok_at: Option<i64>) -> Option<Result<(), String>> {
+        if !self.down {
+            return None;
+        }
+        if last_ok_at.is_some_and(|at| at >= self.since) {
+            return Some(Ok(()));
+        }
+        let unannounced = self.notified_at.is_none();
+        unannounced.then(|| Err(self.reason.clone().unwrap_or_default()))
     }
 
     pub fn advance(
@@ -140,6 +146,43 @@ mod tests {
             status = next;
         }
         assert_eq!(status, Status::up(1020));
+    }
+
+    #[test]
+    fn a_running_job_settles_its_last_outage() {
+        let late = || Err("late".to_owned());
+        let up = Status::up(0);
+        let (announced, _) = up.advance(late(), 1, None, None, 100);
+        let (muted, _) = up.advance(late(), 1, None, Some(500), 100);
+        for (name, status, last_ok_at, expected) in [
+            ("up", &up, Some(50), None),
+            (
+                "a muted outage still needs its alert",
+                &muted,
+                Some(50),
+                Some(late()),
+            ),
+            (
+                "a success ended the muted outage",
+                &muted,
+                Some(150),
+                Some(Ok(())),
+            ),
+            (
+                "an announced outage waits for the job",
+                &announced,
+                Some(50),
+                None,
+            ),
+            (
+                "a success ended the announced outage",
+                &announced,
+                Some(150),
+                Some(Ok(())),
+            ),
+        ] {
+            assert_eq!(status.check_while_running(last_ok_at), expected, "{name}");
+        }
     }
 
     #[test]
