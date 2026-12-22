@@ -120,4 +120,4 @@ It downloads the other files, creates the database, deploys and sends a test ale
 - The dashboard URL. They sign in with `KISKADEE_KEY` from `.env` and should keep a copy of it in a password manager.
 - What you monitor, and anything that is down or that you couldn't check.
 - For each job, that its page in the dashboard shows the URL it must call. See [Jobs](https://github.com/matx64/kiskadee/blob/main/docs/jobs.md). Until the job calls it, Kiskadee can't confirm that it runs.
-- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder.
+- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder. To add a channel, also put its secret in `.env` and run the setup script again instead.
