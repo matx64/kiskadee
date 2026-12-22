@@ -219,7 +219,9 @@ test("a monitor reports each outage once on every channel", async () => {
   const post = { method: "POST", ...bearer(KEY) };
   outside.hooksDown = true;
   const tested = await (await fetch(`${base}/api/test`, post)).json();
-  assert.equal(tested.webhook, "returned 404");
+  for (const channel of ["discord", "slack", "webhook"]) {
+    assert.equal(tested[channel], "returned 404", channel);
+  }
   outside.hooksDown = false;
   received();
   assert.equal(await code("/api/mute?monitor=slow&for=30d", post), 200);
