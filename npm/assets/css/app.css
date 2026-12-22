@@ -23,7 +23,9 @@ p { margin: 0; }
 .app-service h2 { font: 600 15px/22px var(--kk-font-text); letter-spacing: 0; }
 .app-narrow { max-width: 860px; width: 100%; }
 .app-mute, .app-mute form { display: flex; flex-wrap: wrap; gap: var(--kk-space-2); }
-.app-mute .kk-input { width: auto; }
+.app-select { position: relative; display: inline-flex; }
+.app-select .kk-input { appearance: none; width: auto; padding-right: 40px; cursor: pointer; }
+.app-select::after { content: ""; position: absolute; top: 50%; right: 17px; width: 8px; height: 8px; border: solid var(--kk-ink); border-width: 0 2px 2px 0; transform: translateY(-75%) rotate(45deg); pointer-events: none; }
 .app-footer { padding: 0 var(--kk-space-5) var(--kk-space-5); text-align: center; }
 .app-bars-cell { width: 34%; }
 .app-stacked td:not(.app-reason) { white-space: nowrap; }
