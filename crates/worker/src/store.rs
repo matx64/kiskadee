@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, Env, Result};
 
-const LEASE: i64 = 180;
 const DELIVERIES_PER_RUN: i64 = 8;
 const RETRY_FOR: i64 = 24 * 3600;
+const MAX_RETRY_DELAY: i64 = 600;
 
 pub struct Store(D1Database);
 
@@ -125,21 +125,23 @@ impl Store {
         self.0.prepare(sql).bind(values)
     }
 
-    pub async fn start_run(&self, now: i64) -> Result<bool> {
+    pub async fn start_run(&self, now: i64, lease_until: i64) -> Result<bool> {
         let started = self
             .statement(
-                "UPDATE runs SET lease_until = ?1 WHERE id = 1 AND lease_until <= ?2 RETURNING id",
-                &[int(now + LEASE), int(now)],
+                "UPDATE runs SET lease_until = ?1
+                 WHERE id = 1 AND lease_until <= ?2 AND coalesce(finished_at, 0) < ?2 RETURNING id",
+                &[int(lease_until), int(now)],
             )?
             .first::<i64>(Some("id"))
             .await?;
         Ok(started.is_some())
     }
 
-    pub async fn finish_run(&self, succeeded_at: Option<i64>) -> Result<()> {
+    pub async fn finish_run(&self, lease_until: i64, succeeded_at: Option<i64>) -> Result<()> {
         self.statement(
-            "UPDATE runs SET lease_until = 0, finished_at = coalesce(?1, finished_at) WHERE id = 1",
-            &[succeeded_at.map_or(JsValue::NULL, int)],
+            "UPDATE runs SET lease_until = 0, finished_at = coalesce(?1, finished_at)
+             WHERE id = 1 AND lease_until = ?2",
+            &[succeeded_at.map_or(JsValue::NULL, int), int(lease_until)],
         )?
         .run()
         .await?;
@@ -222,7 +224,11 @@ impl Store {
     pub async fn due_deliveries(&self, now: i64) -> Result<Vec<Delivery>> {
         self.statement(
             "SELECT id, channel, subject, body, created_at, attempts FROM outbox
-             WHERE next_attempt_at <= ?1 ORDER BY id LIMIT ?2",
+             WHERE NOT EXISTS (
+               SELECT 1 FROM outbox AS older
+               WHERE older.channel = outbox.channel AND older.id <= outbox.id AND older.next_attempt_at > ?1
+             )
+             ORDER BY id LIMIT ?2",
             &[int(now), int(DELIVERIES_PER_RUN)],
         )?
         .all()
@@ -242,7 +248,7 @@ impl Store {
             return self.delivered(delivery.id).await;
         }
         let exponent = u32::try_from(delivery.attempts).unwrap_or(0).min(6);
-        let delay = (60 * 2_i64.pow(exponent)).min(3600);
+        let delay = (60 * 2_i64.pow(exponent)).min(MAX_RETRY_DELAY);
         self.statement(
             "UPDATE outbox SET attempts = attempts + 1, next_attempt_at = ?2, error = ?3 WHERE id = ?1",
             &[int(delivery.id), int(now + delay), text(error)],
@@ -262,7 +268,7 @@ impl Store {
 
     pub async fn ping(&self, id: &str, ping: Ping<'_>, now: i64) -> Result<()> {
         let (column, failure) = match ping {
-            Ping::Ok => ("last_ok_at = ?2", None),
+            Ping::Ok => ("last_ok_at = ?2, failed_at = NULL, failure = NULL", None),
             Ping::Start => ("started_at = ?2", None),
             Ping::Fail(message) => ("failed_at = ?2, failure = ?3", Some(message)),
         };

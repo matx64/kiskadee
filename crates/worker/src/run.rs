@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use futures_util::{StreamExt, stream};
 use kiskadee_core::{
     config::Config,
-    message::{Alert, Message},
+    message::{Alert, Message, shorten},
     schedule::Pings,
     status::{Change, Status},
 };
@@ -17,16 +17,23 @@ use crate::{
 };
 
 const CONNECTIONS: usize = 6;
+const DELIVERY_TIME: i64 = 120;
+const MAX_REASON: usize = 300;
 
 pub async fn run(env: &Env, now: i64) -> Result<()> {
     let config = config()?;
     let store = Store::open(env)?;
-    if !store.start_run(now).await? {
-        console_warn!("skipped: the previous run is still going");
+    let timeouts: i64 = config.sites.iter().map(|site| site.timeout).sum();
+    let slowest = config.sites.iter().map(|site| site.timeout).max();
+    let lease_until = now + timeouts / CONNECTIONS as i64 + slowest.unwrap_or(0) + DELIVERY_TIME;
+    if !store.start_run(now, lease_until).await? {
+        console_warn!("skipped: another run is going or already checked this minute");
         return Ok(());
     }
     let result = check_and_alert(env, &config, &store, now).await;
-    store.finish_run(result.is_ok().then_some(now)).await?;
+    store
+        .finish_run(lease_until, result.is_ok().then_some(now))
+        .await?;
     result
 }
 
@@ -46,29 +53,31 @@ async fn evaluate(config: &Config, rows: &HashMap<String, Row>, now: i64) -> Cha
 
     let mut changes = Changes::default();
     let mut alerts = Vec::new();
-    let mut advance = |id: &str, name: &str, url: Option<String>, check, failures| {
-        let row = rows.get(id);
-        let status = row.map_or_else(|| Status::up(now), Row::status);
-        let (next, change) = status.advance(check, failures, config.remind_every, now);
-        if row.is_none() || next != status {
-            changes.updates.push(Update::new(id, next));
-        }
-        let Some(change) = change else { return };
-        match &change {
-            Change::Down { reason, since } => changes.opened.push(Incident {
-                id: id.to_owned(),
-                since: *since,
-                reason: reason.clone(),
-            }),
-            Change::Recovered { .. } => changes.closed.push(id.to_owned()),
-            Change::StillDown { .. } => {}
-        }
-        alerts.push(Alert {
-            name: name.to_owned(),
-            url,
-            change,
-        });
-    };
+    let mut advance =
+        |id: &str, name: &str, url, check: std::result::Result<(), String>, failures| {
+            let check = check.map_err(|reason| shorten(&reason, MAX_REASON));
+            let row = rows.get(id);
+            let status = row.map_or_else(|| Status::up(now), Row::status);
+            let (next, change) = status.advance(check, failures, config.remind_every, now);
+            if row.is_none() || next != status {
+                changes.updates.push(Update::new(id, next));
+            }
+            let Some(change) = change else { return };
+            match &change {
+                Change::Down { reason, since } => changes.opened.push(Incident {
+                    id: id.to_owned(),
+                    since: *since,
+                    reason: reason.clone(),
+                }),
+                Change::Recovered { .. } => changes.closed.push(id.to_owned()),
+                Change::StillDown { .. } => {}
+            }
+            alerts.push(Alert {
+                name: name.to_owned(),
+                url,
+                change,
+            });
+        };
 
     for (site, check) in config.sites.iter().zip(checks) {
         let url = Some(site.url.to_string());
@@ -82,7 +91,9 @@ async fn evaluate(config: &Config, rows: &HashMap<String, Row>, now: i64) -> Cha
             },
             Row::pings,
         );
-        advance(&job.id, &job.name, None, job.rules.check(&pings, now), 1);
+        if let Some(check) = job.rules.check(&pings, now) {
+            advance(&job.id, &job.name, None, check, 1);
+        }
     }
 
     let known: HashSet<_> = config
@@ -107,6 +118,7 @@ async fn evaluate(config: &Config, rows: &HashMap<String, Row>, now: i64) -> Cha
 
 async fn deliver(env: &Env, config: &Config, store: &Store, now: i64) -> Result<()> {
     let channels = Channel::enabled(config);
+    let mut failing = Vec::new();
     for delivery in store.due_deliveries(now).await? {
         let Some(channel) = channels
             .iter()
@@ -115,6 +127,9 @@ async fn deliver(env: &Env, config: &Config, store: &Store, now: i64) -> Result<
             store.delivered(delivery.id).await?;
             continue;
         };
+        if failing.contains(&delivery.channel) {
+            continue;
+        }
         let message = Message {
             subject: delivery.subject.clone(),
             body: delivery.body.clone(),
@@ -125,6 +140,7 @@ async fn deliver(env: &Env, config: &Config, store: &Store, now: i64) -> Result<
             Err(error) => {
                 console_error!("{} alert failed: {error}", delivery.channel);
                 store.retry_later(&delivery, &error, now).await?;
+                failing.push(delivery.channel);
             }
         }
     }

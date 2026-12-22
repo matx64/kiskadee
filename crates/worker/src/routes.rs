@@ -90,7 +90,7 @@ async fn ping(mut req: Request, env: &Env, id: &str, token: &str, event: &str) -
         _ => {
             let code = match event {
                 "fail" => None,
-                code => match code.parse::<u8>() {
+                code => match code.parse::<i64>() {
                     Ok(code) => Some(code),
                     Err(_) => return Response::error("Not found", 404),
                 },

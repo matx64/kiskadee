@@ -14,7 +14,7 @@ const here = import.meta.dirname;
 const wrangler = path.join(here, "node_modules/.bin/wrangler");
 const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
 
-const site = { status: 200, body: "all good", delay: 0 };
+const site = { status: 200, headers: {}, body: "all good", delay: 0 };
 const outside = { telegramDown: false, telegram: [], email: [] };
 let server, worker, directory, base;
 
@@ -23,7 +23,7 @@ before(async () => {
     const body = Buffer.concat(await request.toArray()).toString();
     if (request.url === "/site") {
       await sleep(site.delay);
-      response.writeHead(site.status).end(site.body);
+      response.writeHead(site.status, site.headers).end(site.body);
       return;
     }
     response.setHeader("content-type", "application/json");
@@ -33,7 +33,13 @@ before(async () => {
         response.writeHead(502).end(JSON.stringify(error));
         return;
       }
-      outside.telegram.push(JSON.parse(body));
+      const message = JSON.parse(body);
+      if (message.text.length > 4096) {
+        const error = { ok: false, error_code: 400, description: "message is too long" };
+        response.writeHead(400).end(JSON.stringify(error));
+        return;
+      }
+      outside.telegram.push(message);
       const chat = { id: 42, type: "private" };
       response.end(JSON.stringify({ ok: true, result: { message_id: 1, date: 1, chat } }));
     } else if (request.url === "/emails" && request.headers.authorization === "Bearer RESEND") {
@@ -149,22 +155,29 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.equal(await code("/health"), 200);
   assert.deepEqual(received(), nothing);
 
-  site.status = 503;
+  Object.assign(site, { status: 302, headers: { location: `/login?${"x".repeat(5000)}` } });
   await run(1);
   assert.deepEqual(received(), nothing);
   outside.telegramDown = true;
   await run(2);
   assert.deepEqual(received(), { telegram: [], email: ["🔴 Website is down"] });
-  outside.telegramDown = false;
+  Object.assign(site, { status: 200, headers: {} });
   await run(3);
-  assert.deepEqual(received(), { telegram: ["🔴 Website is down"], email: [] });
-
-  Object.assign(site, { status: 200, body: "an error page" });
+  const recovered = "🟢 Website is back up after 2m";
+  assert.deepEqual(received(), { telegram: [], email: [recovered] });
+  outside.telegramDown = false;
   await run(4);
   assert.deepEqual(received(), nothing);
-  site.body = "all good";
   await run(5);
-  assert.deepEqual(received(), both("🟢 Website is back up after 4m"));
+  assert.deepEqual(received(), { telegram: ["🔴 Website is down", recovered], email: [] });
+
+  site.body = "an error page";
+  await run(6);
+  await run(7);
+  assert.deepEqual(received(), both("🔴 Website is down"));
+  site.body = "all good";
+  await run(8);
+  assert.deepEqual(received(), both(recovered));
 
   const bearer = (key) => ({ headers: { authorization: `Bearer ${key}` } });
   assert.equal(await code("/api/status"), 401);
@@ -175,12 +188,11 @@ test("a monitor reports each outage once on every channel", async () => {
 
   assert.equal(await code(other.replace("/other/", "/backup/")), 404);
   assert.equal(await code(`${backup}/fail`, { method: "POST", body: "disk full" }), 200);
-  await run(6);
+  await run(9);
   assert.match(outside.telegram[0].text, /reported a failure: disk full/);
   assert.deepEqual(received(), both("🔴 Backup is down"));
-  await sleep(1000);
   assert.equal(await code(backup), 200);
-  await run(7);
+  await run(10);
   assert.deepEqual(received(), both("🟢 Backup is back up after 1m"));
 
   site.delay = 500;

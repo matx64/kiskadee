@@ -7,7 +7,7 @@ It doesn't need a server, so it keeps working when yours stops.
 - **Sites.** Kiskadee requests each URL every minute and checks the status code and, if you set it, a piece of text. It alerts after two failed checks in a row.
 - **Jobs.** Your backup or cron job calls a URL when it finishes. Kiskadee alerts when the call is late, when the job reports a failure, or when it starts and never finishes.
 - **Alerts.** You get one message when something goes down, a reminder every 6 hours, and one when it recovers. Kiskadee retries a message that couldn't be sent for up to 24 hours.
-- **Configuration.** Sites and jobs are in one TOML file in your own repository. A mistake in the file stops the deploy and shows the line.
+- **Configuration.** Sites and jobs are in one TOML file in your own repository. A mistake in the file stops the deploy and the error says where it is.
 
 ## Setup
 
@@ -27,7 +27,8 @@ You need a Cloudflare account and Node.js. You don't need Rust.
 
    ```sh
    npm run deploy
-   openssl rand -hex 32 | tee /dev/tty | npx wrangler secret put KISKADEE_KEY
+   export KISKADEE_KEY=$(openssl rand -hex 32)
+   echo "$KISKADEE_KEY" | npx wrangler secret put KISKADEE_KEY
    npx wrangler secret put TELEGRAM_BOT_TOKEN
    npx wrangler secret put RESEND_API_KEY
    ```
@@ -77,7 +78,7 @@ grace = "30m"
 max_runtime = "1h"
 ```
 
-You need at least one channel, and at least one site or job. Kiskadee stores the state of each site and job under its `id`, so a new `id` starts from zero.
+You need at least one channel, and at least one site or job. Kiskadee stores the state of each site and job under its `id`, so a new `id` starts from zero. If you make a job run more often, give it a new `id`, or the time since its last report can count as late.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -106,7 +107,7 @@ You need at least one channel, and at least one site or job. Kiskadee stores the
 | `every` or `cron` | required | How often the job runs, as a duration or a cron expression. |
 | `timezone` | the top-level one | The time zone of `cron`. |
 | `grace` | `"10m"` | How late a job can be before the alert. |
-| `max_runtime` | none | How long a job can run after it reports a start. |
+| `max_runtime` | none | How long a job can run after it reports a start. Until then it isn't late. |
 
 ## Report from a job
 

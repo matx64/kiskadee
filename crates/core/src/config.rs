@@ -8,6 +8,7 @@ use crate::schedule::{JobRules, Schedule};
 
 const DEFAULT_MAX_SITES: usize = 20;
 const MAX_TIMEOUT: i64 = 20;
+const MAX_NAME: usize = 100;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -214,7 +215,7 @@ impl RawSite {
             return Err("failures: use 1 or more".to_owned());
         }
         Ok(Site {
-            name: self.name.unwrap_or_else(|| self.id.clone()),
+            name: name(self.name, &self.id)?,
             id: self.id,
             url,
             status: self.status,
@@ -252,7 +253,7 @@ impl RawJob {
             .map(|text| duration(&text).map_err(|e| format!("max_runtime: {e}")))
             .transpose()?;
         Ok(Job {
-            name: self.name.unwrap_or_else(|| self.id.clone()),
+            name: name(self.name, &self.id)?,
             id: self.id,
             rules: JobRules {
                 schedule,
@@ -265,6 +266,16 @@ impl RawJob {
 
 fn in_context<T>(kind: &str, id: &str, result: Result<T, String>) -> Result<T, String> {
     result.map_err(|e| format!("{kind} \"{id}\": {e}"))
+}
+
+fn name(name: Option<String>, id: &str) -> Result<String, String> {
+    match name {
+        Some(name) if name.chars().count() > MAX_NAME => {
+            Err(format!("name: use at most {MAX_NAME} characters"))
+        }
+        Some(name) => Ok(name),
+        None => Ok(id.to_owned()),
+    }
 }
 
 fn timezone(name: &str) -> Result<TimeZone, String> {

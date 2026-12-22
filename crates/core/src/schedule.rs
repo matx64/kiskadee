@@ -3,6 +3,8 @@ use std::str::FromStr;
 use croner::Cron;
 use jiff::{Timestamp, tz::TimeZone};
 
+const EARLY: i64 = 60;
+
 #[derive(Debug, Clone)]
 pub enum Schedule {
     Every(i64),
@@ -54,30 +56,39 @@ pub struct JobRules {
 }
 
 impl JobRules {
-    pub fn check(&self, pings: &Pings, now: i64) -> Result<(), String> {
+    pub fn check(&self, pings: &Pings, now: i64) -> Option<Result<(), String>> {
         let last_ok = pings.last_ok_at.unwrap_or(pings.created_at);
 
-        if let Some(failed_at) = pings.failed_at
-            && failed_at >= last_ok
-        {
-            return Err(match pings.failure.as_deref() {
-                Some(message) if !message.is_empty() => format!("reported a failure: {message}"),
-                _ => "reported a failure".to_owned(),
-            });
-        }
+        let after = match self.schedule {
+            Schedule::Every(_) => last_ok,
+            Schedule::Cron { .. } => last_ok + EARLY,
+        };
+        let deadline = self
+            .schedule
+            .next_after(after)
+            .map_or(i64::MAX, |due| due + self.grace);
+        let late = || Err("didn't report on time".to_owned());
 
         let finished_at = pings.last_ok_at.max(pings.failed_at).unwrap_or(i64::MIN);
         if let (Some(started_at), Some(max_runtime)) = (pings.started_at, self.max_runtime)
             && started_at > finished_at
-            && now > started_at + max_runtime
         {
-            return Err("started but didn't finish in time".to_owned());
+            if now > started_at + max_runtime {
+                return Some(Err("started but didn't finish in time".to_owned()));
+            }
+            return (now > deadline.saturating_add(max_runtime)).then(late);
         }
 
-        match self.schedule.next_after(last_ok) {
-            Some(due) if now > due + self.grace => Err("didn't report on time".to_owned()),
-            _ => Ok(()),
+        if let Some(failed_at) = pings.failed_at
+            && failed_at >= last_ok
+        {
+            return Some(Err(match pings.failure.as_deref() {
+                Some(message) if !message.is_empty() => format!("reported a failure: {message}"),
+                _ => "reported a failure".to_owned(),
+            }));
         }
+
+        Some(if now > deadline { late() } else { Ok(()) })
     }
 }
 
@@ -117,9 +128,9 @@ mod tests {
         };
         let ok = at("2026-12-22T06:05:00Z");
 
-        let late = Err("didn't report on time".to_owned());
-        let hung = Err("started but didn't finish in time".to_owned());
-        let failed = Err("reported a failure: disk full".to_owned());
+        let late = Some(Err("didn't report on time".to_owned()));
+        let hung = Some(Err("started but didn't finish in time".to_owned()));
+        let failed = Some(Err("reported a failure: disk full".to_owned()));
 
         for (name, rules, pings, now, expected) in [
             (
@@ -127,7 +138,7 @@ mod tests {
                 &every,
                 pings(None, None, None),
                 4200,
-                Ok(()),
+                Some(Ok(())),
             ),
             (
                 "never pinged, late",
@@ -141,7 +152,7 @@ mod tests {
                 &every,
                 pings(Some(5000), None, None),
                 9200,
-                Ok(()),
+                Some(Ok(())),
             ),
             (
                 "late",
@@ -155,7 +166,7 @@ mod tests {
                 &every,
                 pings(Some(5000), Some(6000), None),
                 6300,
-                Ok(()),
+                None,
             ),
             (
                 "hung",
@@ -169,7 +180,7 @@ mod tests {
                 &every,
                 pings(Some(6100), Some(6000), None),
                 6301,
-                Ok(()),
+                Some(Ok(())),
             ),
             (
                 "failed",
@@ -183,14 +194,42 @@ mod tests {
                 &every,
                 pings(Some(5200), None, Some(5100)),
                 5300,
-                Ok(()),
+                Some(Ok(())),
+            ),
+            (
+                "running past the deadline",
+                &every,
+                pings(Some(2000), Some(6000), None),
+                6300,
+                None,
+            ),
+            (
+                "restarting without ever finishing",
+                &every,
+                pings(Some(2000), Some(8000), None),
+                8100,
+                late.clone(),
+            ),
+            (
+                "restarted after a failure",
+                &every,
+                pings(Some(5000), Some(5200), Some(5100)),
+                5300,
+                None,
+            ),
+            (
+                "nightly finished just before its slot",
+                &nightly,
+                pings(Some(at("2026-12-23T05:59:59Z")), None, None),
+                at("2026-12-23T06:31:00Z"),
+                Some(Ok(())),
             ),
             (
                 "nightly before deadline",
                 &nightly,
                 pings(Some(ok), None, None),
                 at("2026-12-23T06:30:00Z"),
-                Ok(()),
+                Some(Ok(())),
             ),
             (
                 "nightly late",
@@ -204,7 +243,7 @@ mod tests {
                 &spring,
                 pings(Some(at("2026-03-28T01:31:00Z")), None, None),
                 at("2026-03-29T00:59:00Z"),
-                Ok(()),
+                Some(Ok(())),
             ),
             (
                 "late after daylight saving",

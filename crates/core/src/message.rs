@@ -5,6 +5,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use crate::status::Change;
 
 const MAX_BODY: usize = 3500;
+const MAX_URL: usize = 500;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alert {
@@ -42,6 +43,13 @@ impl Message {
     }
 }
 
+pub fn shorten(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
 fn headline(alert: &Alert) -> String {
     let name = &alert.name;
     match &alert.change {
@@ -63,7 +71,7 @@ fn entry(alert: &Alert, timezone: &TimeZone) -> String {
         Change::StillDown { reason, .. } => lines.push(format!("Reason: {reason}")),
         Change::Recovered { .. } => {}
     }
-    lines.extend(alert.url.clone());
+    lines.extend(alert.url.as_deref().map(|url| shorten(url, MAX_URL)));
     lines.join("\n")
 }
 
