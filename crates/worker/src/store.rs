@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, Env, Result};
 
-const DELIVERIES_PER_RUN: i64 = 8;
+const DELIVERIES_PER_CHANNEL: i64 = 4;
 const RETRY_FOR: i64 = 24 * 3600;
 const MAX_RETRY_DELAY: i64 = 600;
 
@@ -228,8 +228,12 @@ impl Store {
                SELECT 1 FROM outbox AS older
                WHERE older.channel = outbox.channel AND older.id <= outbox.id AND older.next_attempt_at > ?1
              )
-             ORDER BY id LIMIT ?2",
-            &[int(now), int(DELIVERIES_PER_RUN)],
+             AND (
+               SELECT count(*) FROM outbox AS older
+               WHERE older.channel = outbox.channel AND older.id < outbox.id
+             ) < ?2
+             ORDER BY id",
+            &[int(now), int(DELIVERIES_PER_CHANNEL)],
         )?
         .all()
         .await?

@@ -28,6 +28,7 @@ You need a Cloudflare account and Node.js. You don't need Rust.
    ```sh
    npm run deploy
    export KISKADEE_KEY=$(openssl rand -hex 32)
+   echo "$KISKADEE_KEY"
    echo "$KISKADEE_KEY" | npx wrangler secret put KISKADEE_KEY
    npx wrangler secret put TELEGRAM_BOT_TOKEN
    npx wrangler secret put RESEND_API_KEY
@@ -123,7 +124,7 @@ Then call it with `GET` or `POST`.
 | --- | --- |
 | `<ping_url>` | The job finished. |
 | `<ping_url>/start` | The job started. Only needed with `max_runtime`. |
-| `<ping_url>/fail` | The job failed. The first 1 KB of a `POST` body goes in the alert. |
+| `<ping_url>/fail` | The job failed. The first 250 characters of a `POST` body go in the alert. |
 | `<ping_url>/<exit code>` | The job finished with `0`, or failed with any other code. |
 
 ```sh

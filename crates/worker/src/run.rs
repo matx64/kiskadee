@@ -17,15 +17,15 @@ use crate::{
 };
 
 const CONNECTIONS: usize = 6;
-const DELIVERY_TIME: i64 = 120;
+const DELIVERY_TIME: i64 = 180;
 const MAX_REASON: usize = 300;
 
 pub async fn run(env: &Env, now: i64) -> Result<()> {
     let config = config()?;
     let store = Store::open(env)?;
-    let timeouts: i64 = config.sites.iter().map(|site| site.timeout).sum();
     let slowest = config.sites.iter().map(|site| site.timeout).max();
-    let lease_until = now + timeouts / CONNECTIONS as i64 + slowest.unwrap_or(0) + DELIVERY_TIME;
+    let rounds = config.sites.len().div_ceil(CONNECTIONS) as i64;
+    let lease_until = now + rounds * slowest.unwrap_or(0) + DELIVERY_TIME;
     if !store.start_run(now, lease_until).await? {
         console_warn!("skipped: another run is going or already checked this minute");
         return Ok(());

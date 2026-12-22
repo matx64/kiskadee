@@ -69,16 +69,6 @@ impl JobRules {
             .map_or(i64::MAX, |due| due + self.grace);
         let late = || Err("didn't report on time".to_owned());
 
-        let finished_at = pings.last_ok_at.max(pings.failed_at).unwrap_or(i64::MIN);
-        if let (Some(started_at), Some(max_runtime)) = (pings.started_at, self.max_runtime)
-            && started_at > finished_at
-        {
-            if now > started_at + max_runtime {
-                return Some(Err("started but didn't finish in time".to_owned()));
-            }
-            return (now > deadline.saturating_add(max_runtime)).then(late);
-        }
-
         if let Some(failed_at) = pings.failed_at
             && failed_at >= last_ok
         {
@@ -86,6 +76,17 @@ impl JobRules {
                 Some(message) if !message.is_empty() => format!("reported a failure: {message}"),
                 _ => "reported a failure".to_owned(),
             }));
+        }
+
+        if let (Some(started_at), Some(max_runtime)) = (pings.started_at, self.max_runtime)
+            && pings
+                .last_ok_at
+                .is_none_or(|finished_at| started_at > finished_at)
+        {
+            if now > started_at + max_runtime {
+                return Some(Err("started but didn't finish in time".to_owned()));
+            }
+            return (now > deadline.saturating_add(max_runtime)).then(late);
         }
 
         Some(if now > deadline { late() } else { Ok(()) })
@@ -187,7 +188,7 @@ mod tests {
                 &every,
                 pings(Some(5000), None, Some(5100)),
                 5200,
-                failed,
+                failed.clone(),
             ),
             (
                 "fixed",
@@ -215,7 +216,7 @@ mod tests {
                 &every,
                 pings(Some(5000), Some(5200), Some(5100)),
                 5300,
-                None,
+                failed,
             ),
             (
                 "nightly finished just before its slot",
