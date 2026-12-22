@@ -232,7 +232,7 @@ fn secret(env: &Env, name: &str) -> Result<String, String> {
         .map_err(|_| format!("the {name} secret isn't set"))
 }
 
-fn var(env: &Env, name: &str, default: &str) -> String {
+pub fn var(env: &Env, name: &str, default: &str) -> String {
     env.var(name)
         .map_or_else(|_| default.to_owned(), |value| value.to_string())
 }

@@ -22,7 +22,7 @@ Send the key as `Authorization: Bearer <KISKADEE_KEY>`.
 
 | Request | Result |
 | --- | --- |
-| `GET /api/status` | The state of every monitor (`up`, `down` or `waiting`), when its mute ends, and the ping URL of each job. |
+| `GET /api/status` | The state of every monitor (`up`, `down` or `waiting`), when its mute ends, and the ping URL of each job. Also the expiry date of each domain. |
 | `POST /api/test` | Sends a test alert to every channel. |
 | `POST /api/mute?for=30m` | Mutes every monitor. Add `&monitor=<id>` to mute only one. |
 | `POST /api/unmute` | Ends the mute. It also accepts `?monitor=<id>`. |

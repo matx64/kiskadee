@@ -3,6 +3,7 @@ mod mute;
 mod overview;
 mod pages;
 mod probe;
+mod rdap;
 mod routes;
 mod run;
 mod session;

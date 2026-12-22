@@ -129,6 +129,16 @@ pub fn span(seconds: i64) -> String {
     }
 }
 
+pub fn day(at: i64, timezone: &TimeZone) -> String {
+    Timestamp::from_second(at).map_or_else(
+        |_| String::new(),
+        |at| {
+            let at = at.to_zoned_datetime(timezone.clone());
+            at.strftime("%-d %b %Y").to_string()
+        },
+    )
+}
+
 pub fn clock(at: i64, timezone: &TimeZone) -> String {
     let Ok(at) = Timestamp::from_second(at) else {
         return String::new();

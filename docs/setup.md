@@ -16,7 +16,7 @@ The folder holds your whole setup:
 
 | File | Contents |
 | --- | --- |
-| `kiskadee.toml` | Sites, jobs and channels. |
+| `kiskadee.toml` | Sites, jobs, domains and channels. |
 | `wrangler.toml` | The Cloudflare settings, with the ID of your database. |
 | `.env` | The secrets. Git ignores it. |
 | `package.json`, `worker.js` | The Kiskadee version and the entry point. |

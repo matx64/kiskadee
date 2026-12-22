@@ -16,9 +16,17 @@ Mute one monitor on its page, or all of them on the Monitors page, for up to 30 
 - If you already had an alert, you get the recovery message even during the mute.
 - When you mute all monitors, one that already has a longer mute keeps it.
 
+## Domain expiry
+
+Kiskadee reads the expiry date of each domain in `domains` once a day, from the public data of its registry (RDAP). It alerts 30 days before, 7 days before, and when the domain has expired. If your registrar renews the domain automatically, the alerts stop once the registry has the new date. A mute doesn't affect them.
+
+Act on the 7-day alert. Many registries, including those of `.com` and `.net`, extend a domain by a year on its expiry date, before your registrar confirms the payment. For those, the date can look fine and the last alert never comes.
+
+Some registries don't publish this data, such as those of `.io`, `.co`, `.me`, `.de` and `.eu`. The Monitors page shows an error for those domains. If Kiskadee can't read a date for 3 days, it also sends you one alert, and keeps warning you from the last date it read.
+
 ## Limits
 
-Each run makes one request per site and one per message. The Cloudflare free plan allows 50 outgoing requests per run, and Kiskadee sends at most 8 messages in one run, so the default limit is 40 sites. On a paid plan you can raise `max_sites`.
+Each run makes one request per site, one per message, and then at least two when it looks up a domain. The Cloudflare free plan allows 50 outgoing requests per run, and Kiskadee sends at most 8 messages in one run, so the default limit is 40 sites. On a paid plan you can raise `max_sites`.
 
 A run needs more CPU time than the 10 ms that the free plan gives a Worker. Kiskadee does its work in one Durable Object, which gets 30 seconds. The Worker only forwards requests to it.
 
