@@ -477,6 +477,12 @@ mod tests {
                 "can't use KISKADEE_KEY",
             ),
             (
+                format!(
+                    "{TELEGRAM}{SITE}headers = {{ Authorization = \"a\", authorization = \"b\" }}"
+                ),
+                "is listed twice",
+            ),
+            (
                 format!("{TELEGRAM}[[site]]\nid = \"a\"\nurl = \"example.com\""),
                 "site \"a\": url",
             ),
