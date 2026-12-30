@@ -33,7 +33,7 @@ You can keep the folder in a private Git repository. Store a copy of `KISKADEE_K
    cp .env.example .env
    ```
 
-2. Edit `kiskadee.toml`. See [Configuration](configuration.md).
+2. Edit `kiskadee.toml`. See [Configuration](reference.md#configuration).
 
 3. Put the secret of each channel you use in `.env`. The sections below say how to get it. Leave `KISKADEE_KEY` empty and the script generates it.
 
@@ -101,7 +101,12 @@ Use this for any other service that accepts JSON over HTTP. Put its address in `
 { "title": "🔴 API is down", "message": "🔴 API is down\nReason: returned 503\nSince: 22 Dec 2026, 16:52 UTC\nhttps://api.example.com/health" }
 ```
 
-Any 2xx answer means the alert arrived. After any other answer Kiskadee sends it again, for up to 24 hours. Each attempt has the same `Idempotency-Key` header, so you can ignore repeats. [Gotify](https://gotify.net) accepts this format directly, with `https://<your server>/message?token=<app token>` as the address. Set the default priority of the app in Gotify to 4 or more, or your phone stays silent.
+Any 2xx answer means the alert arrived. After any other answer Kiskadee sends it again, for up to 24 hours. Each attempt has the same `Idempotency-Key` header, so you can ignore repeats.
+
+These services work without anything in between. Use this as the address:
+
+- **[ntfy](https://docs.ntfy.sh/install/) on your own server:** `https://<your server>/<topic>?template=yes&title={{.title}}&message={{.message}}`. Avoid the free plan of ntfy.sh. It limits messages by IP address, and Cloudflare Workers share their addresses, so it can [refuse your alerts](https://github.com/binwiederhier/ntfy/issues/1963).
+- **[Gotify](https://gotify.net):** `https://<your server>/message?token=<app token>`. Set the default priority of the app in Gotify to 4 or more, or your phone stays silent.
 
 ## Custom domain
 
@@ -130,7 +135,7 @@ If you have more than one Cloudflare account, also set `CLOUDFLARE_ACCOUNT_ID`.
 | --- | --- | --- |
 | `KISKADEE_NAME` | `kiskadee` | The name of the Worker and the database. Use another name for a second install. |
 | `KISKADEE_NONINTERACTIVE` | unset | Set it to `1` to never ask a question. The script stops if something is missing, and it doesn't print the key. |
-| `KISKADEE_VERSION` | the latest release | The version to install in a new folder. |
+| `KISKADEE_VERSION` | the latest release in a new folder | The version to install, such as `0.2.1` or `latest`. In a folder that has another version, the script changes to this one without asking. |
 
 Set them for `bash`, not for `curl`. To use another folder, pass its path:
 
@@ -140,12 +145,19 @@ curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh 
 
 ## Update
 
-Change the version in the `kiskadee` URL in `package.json` to the [latest release](https://github.com/matx64/kiskadee/releases/latest), then:
+Run the setup script again in the folder. When there is a [newer release](https://github.com/matx64/kiskadee/releases/latest), it asks if you want to update, then deploys. Your configuration, key and history stay.
 
 ```sh
-npm install
-npm run deploy
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | bash
 ```
+
+Where the script can't ask, such as in CI, choose the version yourself:
+
+```sh
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | KISKADEE_NONINTERACTIVE=1 KISKADEE_VERSION=latest bash
+```
+
+The script writes the new version to `package.json`. If you keep the folder in Git, commit that file and `package-lock.json`. Without the script, change both version numbers in the `kiskadee` URL in `package.json`, then run `npm install` and `npm run deploy`.
 
 ## Remove
 
