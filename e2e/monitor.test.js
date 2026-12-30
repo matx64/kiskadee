@@ -28,7 +28,8 @@ before(async () => {
       return;
     }
     if (request.url === "/unstable") {
-      response.writeHead(unstable.status).end();
+      const known = request.headers.authorization === "Bearer SITE";
+      response.writeHead(known ? unstable.status : 401).end();
       return;
     }
     response.setHeader("content-type", "application/json");
@@ -84,7 +85,7 @@ before(async () => {
   );
   await writeFile(
     path.join(directory, ".dev.vars"),
-    `KISKADEE_KEY=${KEY}\nTELEGRAM_BOT_TOKEN=TELEGRAM\nRESEND_API_KEY=RESEND\n` +
+    `KISKADEE_KEY=${KEY}\nSITE_TOKEN=SITE\nTELEGRAM_BOT_TOKEN=TELEGRAM\nRESEND_API_KEY=RESEND\n` +
       `DISCORD_WEBHOOK_URL=${mock}/hooks/discord\nSLACK_WEBHOOK_URL=${mock}/hooks/slack\nWEBHOOK_URL=${mock}/hooks/any\n`,
   );
   await writeFile(
@@ -108,12 +109,14 @@ public = true
 name = "Website"
 url = "${mock}/site"
 contains = "good"
+successes = 1
 [[site]]
 id = "unstable"
 name = "Unstable site"
 url = "${mock}/unstable"
 failures = 1
 successes = 2
+headers = { Authorization = "Bearer \${SITE_TOKEN}" }
 [[job]]
 id = "backup"
 name = "Backup"

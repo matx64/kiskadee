@@ -226,7 +226,7 @@ async fn post(url: &Url, payload: &Value, key: &str) -> Result<(), String> {
     }
 }
 
-fn secret(env: &Env, name: &str) -> Result<String, String> {
+pub fn secret(env: &Env, name: &str) -> Result<String, String> {
     env.secret(name)
         .map(|value| value.to_string())
         .map_err(|_| format!("the {name} secret isn't set"))

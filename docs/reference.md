@@ -71,8 +71,24 @@ These keys go at the top of the file, before the first `[section]`.
 | `contains` | none | Text that must be in the first 1 MiB of the response. |
 | `timeout` | `"10s"` | At most `"20s"`. A slower site counts as failed. |
 | `failures` | `2` | How many checks in a row must fail before the alert. |
-| `successes` | `1` | How many checks in a row must pass before the site is up again. Raise it for a site that goes up and down often. |
+| `successes` | `2` | How many checks in a row must pass before the site is up again. |
+| `headers` | none | Headers to send with each check. See [Request headers](#request-headers). |
 | `public` | `false` | Shows it on the [status page](#status-page). |
+
+#### Request headers
+
+Use `headers` for a page that needs a token:
+
+```toml
+[[site]]
+id = "api"
+url = "https://api.example.com/health"
+headers = { Authorization = "Bearer ${API_TOKEN}" }
+```
+
+Kiskadee replaces `${API_TOKEN}` with the Worker secret of that name, so the token stays out of this file. Choose any name in capitals, put its value in `.env`, and run the setup script again. See [Change the setup](setup.md#change-the-setup). Without the secret, the check fails and the alert names what is missing.
+
+You can write a value that isn't secret as it is. Everyone who can read `kiskadee.toml` can read it. The `Host` header can't be changed, and `${KISKADEE_KEY}` isn't allowed because it opens your dashboard.
 
 ### `[[job]]`
 

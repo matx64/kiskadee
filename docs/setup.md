@@ -35,7 +35,7 @@ You can keep the folder in a private Git repository. Store a copy of `KISKADEE_K
 
 2. Edit `kiskadee.toml`. See [Configuration](reference.md#configuration).
 
-3. Put the secret of each channel you use in `.env`. The sections below say how to get it. Leave `KISKADEE_KEY` empty and the script generates it.
+3. Put the secret of each channel you use in `.env`. The sections below say how to get it. Add any secret you use in [request headers](reference.md#request-headers) too. Leave `KISKADEE_KEY` empty and the script generates it.
 
 4. Run the script in the same folder. It asks nothing that the files already answer.
 
@@ -65,7 +65,7 @@ After you edit `kiskadee.toml`, deploy it:
 npm run deploy
 ```
 
-To add a channel or change its secret, edit `kiskadee.toml` and `.env`, then run the setup script again in the folder. After that, send a test alert from the Alerts page.
+To add or change a channel, or a secret used in [request headers](reference.md#request-headers), edit `kiskadee.toml` and `.env`, then run the setup script again in the folder. After that, send a test alert from the Alerts page.
 
 The script never replaces a `KISKADEE_KEY` that is already deployed, because a new key signs you out and changes the ping URL of every job. To change it, run `npx wrangler secret put KISKADEE_KEY` and put the same value in `.env`.
 

@@ -1,4 +1,7 @@
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    time::Duration,
+};
 
 use jiff::tz::TimeZone;
 use serde::Deserialize;
@@ -75,6 +78,7 @@ pub struct Site {
     pub url: Url,
     pub status: Option<Vec<u16>>,
     pub contains: Option<String>,
+    pub headers: BTreeMap<String, String>,
     pub timeout: i64,
     pub failures: u32,
     pub successes: u32,
@@ -125,6 +129,8 @@ struct RawSite {
     url: String,
     status: Option<Vec<u16>>,
     contains: Option<String>,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
     timeout: Option<String>,
     failures: Option<u32>,
     successes: Option<u32>,
@@ -272,6 +278,13 @@ impl RawSite {
                 "status: list at least one code, or remove it to accept any 2xx".to_owned(),
             );
         }
+        let mut names = HashSet::new();
+        for (name, value) in &self.headers {
+            if !names.insert(name.to_lowercase()) {
+                return Err(format!("headers: \"{name}\" is listed twice"));
+            }
+            check_header(name, value).map_err(|e| format!("headers: \"{name}\" {e}"))?;
+        }
         let timeout = match self.timeout {
             Some(text) => duration(&text).map_err(|e| format!("timeout: {e}"))?,
             None => 10,
@@ -283,7 +296,7 @@ impl RawSite {
         if failures == 0 {
             return Err("failures: use 1 or more".to_owned());
         }
-        let successes = self.successes.unwrap_or(1);
+        let successes = self.successes.unwrap_or(2);
         if successes == 0 {
             return Err("successes: use 1 or more".to_owned());
         }
@@ -293,6 +306,7 @@ impl RawSite {
             url,
             status: self.status,
             contains: self.contains,
+            headers: self.headers,
             timeout,
             failures,
             successes,
@@ -360,6 +374,44 @@ fn name(name: Option<String>, id: &str) -> Result<String, String> {
     }
 }
 
+fn check_header(name: &str, value: &str) -> Result<(), String> {
+    let allowed = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
+    if name.is_empty() || !name.bytes().all(allowed) {
+        return Err("is not a header name".to_owned());
+    }
+    if name.eq_ignore_ascii_case("host") {
+        return Err("can't be changed. Cloudflare takes it from the url".to_owned());
+    }
+    if !value.bytes().all(|b| (b' '..=b'~').contains(&b)) {
+        return Err("has a character that a header can't send".to_owned());
+    }
+    if value.contains("${KISKADEE_KEY}") {
+        return Err("can't use KISKADEE_KEY, the key of your dashboard".to_owned());
+    }
+    fill_secrets(value, |_| Some(String::new())).map(|_| ())
+}
+
+pub fn fill_secrets(text: &str, secret: impl Fn(&str) -> Option<String>) -> Result<String, String> {
+    let mut filled = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("${") {
+        let (name, after) = after
+            .split_once('}')
+            .filter(|(name, _)| {
+                name.starts_with(|c: char| c.is_ascii_uppercase())
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            })
+            .ok_or("needs a secret name in capitals, such as ${API_TOKEN}")?;
+        filled.push_str(before);
+        filled.push_str(&secret(name).ok_or_else(|| format!("needs the {name} secret"))?);
+        rest = after;
+    }
+    filled.push_str(rest);
+    Ok(filled)
+}
+
 fn domain(text: &str) -> Option<String> {
     let url = Url::parse(&format!("https://{text}/")).ok()?;
     let name = url.domain()?.to_owned();
@@ -411,6 +463,18 @@ mod tests {
             (
                 format!("{TELEGRAM}{SITE}timeout = \"45s\""),
                 "site \"api\": timeout",
+            ),
+            (
+                format!("{TELEGRAM}{SITE}headers = {{ Authorization = \"Bearer ${{token}}\" }}"),
+                "site \"api\": headers: \"Authorization\" needs a secret name",
+            ),
+            (
+                format!("{TELEGRAM}{SITE}headers = {{ \"X Token\" = \"a\" }}"),
+                "\"X Token\" is not a header name",
+            ),
+            (
+                format!("{TELEGRAM}{SITE}headers = {{ X-Key = \"${{KISKADEE_KEY}}\" }}"),
+                "can't use KISKADEE_KEY",
             ),
             (
                 format!("{TELEGRAM}[[site]]\nid = \"a\"\nurl = \"example.com\""),

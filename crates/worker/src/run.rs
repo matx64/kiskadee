@@ -47,7 +47,7 @@ async fn check_and_alert(
 ) -> Result<HashMap<String, i64>> {
     let rows = store.monitors().await?;
     let checks: Vec<_> = stream::iter(&config.sites)
-        .map(probe)
+        .map(|site| probe(env, site))
         .buffered(CONNECTIONS)
         .collect()
         .await;

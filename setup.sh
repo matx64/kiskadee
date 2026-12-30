@@ -51,6 +51,7 @@ const CHANNELS = {
   },
 };
 const SECRETS = [...Object.values(CHANNELS).map(({ secret }) => secret), "KISKADEE_KEY"];
+const SECRET_IN_HEADER = /\$\{([A-Z][A-Z0-9_]*)\}/g;
 const temporary = process.env.KISKADEE_TEMPORARY;
 
 class Stop extends Error {}
@@ -542,17 +543,38 @@ async function askConfig(secrets) {
   fs.writeFileSync("kiskadee.toml", [...sections, ...monitors].join("\n"));
 }
 
+function headerSecrets() {
+  const names = new Set();
+  let table = "";
+  for (const line of (read("kiskadee.toml") ?? "").split(/\r?\n/)) {
+    const text = line.replace(/("(?:\\.|[^"\\])*"|'[^']*')|#.*$/g, (_, quoted) => quoted ?? "");
+    table = text.match(/^\s*\[+\s*([^\]]*?)\s*\]/)?.[1] ?? table;
+    if (table !== "site.headers" && /^\s*(name|url|contains)\s*=/.test(text)) continue;
+    for (const [, name] of text.matchAll(SECRET_IN_HEADER)) names.add(name);
+  }
+  return [...names];
+}
+
 function loadSecrets() {
   const values = parseEnv(read(".env") ?? "");
-  return Object.fromEntries(SECRETS.map((name) => [name, values[name]?.trim() ?? ""]));
+  return Object.fromEntries([...SECRETS, ...headerSecrets()].map((name) => [name, values[name]?.trim() ?? ""]));
+}
+
+function secretLine(name, value) {
+  if (!/["'`#\\\s]/.test(value)) return `${name}=${value}`;
+  const quoted = ["'", "`", '"'].map((quote) => `${name}=${quote}${value}${quote}`);
+  return (
+    quoted.find((line) => parseEnv(line)[name] === value) ??
+    stop(`${name} has a mix of quotes that .env can't store. Use another value.`)
+  );
 }
 
 function saveSecrets(secrets) {
   const current = parseEnv(read(".env") ?? "");
   let text = read(".env") ?? "";
-  for (const name of SECRETS) {
+  for (const name of Object.keys(secrets)) {
     if (!secrets[name] || current[name]?.trim() === secrets[name]) continue;
-    const line = `${name}=${secrets[name]}`;
+    const line = secretLine(name, secrets[name]);
     const existing = new RegExp(`^${name}\\s*=.*$`, "m");
     if (existing.test(text)) text = text.replace(existing, () => line);
     else text += `${text && !text.endsWith("\n") ? "\n" : ""}${line}\n`;
@@ -571,8 +593,13 @@ async function completeSecrets(secrets, deployed) {
         !deployed?.includes(secret),
     )
     .map(([, channel]) => channel);
+  for (const secret of headerSecrets()) {
+    if (!secrets[secret] && !deployed?.includes(secret) && !missing.some((known) => known.secret === secret)) {
+      missing.push({ secret });
+    }
+  }
   if (missing.length > 0 && !terminal) {
-    stop(`Add ${missing.map(({ secret }) => secret).join(" and ")} to ${path.resolve(".env")}, then run this again.`);
+    stop(`Add ${missing.map(({ secret }) => secret).join(", ")} to ${path.resolve(".env")}, then run this again.`);
   }
   for (const [section, { label, secret, url }] of Object.entries(CHANNELS)) {
     const used = new RegExp(`^\\s*\\[${section}\\]`, "m").test(config);

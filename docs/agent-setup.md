@@ -20,7 +20,7 @@ If the user already has a folder with a `kiskadee.toml`, work there. Otherwise c
 
 Ask in one message:
 
-- Which site URLs to check.
+- Which site URLs to check, and whether any of them needs a token or another header.
 - Which scheduled jobs to watch, and how often each one runs.
 - Whether alerts go to Telegram, email, Discord, Slack or another service by webhook. They can choose more than one. For email, ask for the sender, which must be on a domain verified in [Resend](https://resend.com), and the recipient.
 - Which domains to watch for expiry. Suggest the registered domains of their sites, such as `example.com` for `api.example.com`.
@@ -63,6 +63,8 @@ If `.env` doesn't exist, create it with mode 600 and one empty line for `KISKADE
 ```sh
 (umask 077 && printf 'TELEGRAM_BOT_TOKEN=\nRESEND_API_KEY=\nKISKADEE_KEY=\n' > .env)
 ```
+
+For a site that needs a token, write `headers = { Authorization = "Bearer ${API_TOKEN}" }` in its `[[site]]` and add an empty line for `API_TOKEN` to `.env`. The user fills it in. Any name in capitals works.
 
 Leave `KISKADEE_KEY` empty. The script generates it.
 
@@ -120,4 +122,4 @@ It downloads the other files, creates the database, deploys and sends a test ale
 - The dashboard URL. They sign in with `KISKADEE_KEY` from `.env` and should keep a copy of it in a password manager.
 - What you monitor, and anything that is down or that you couldn't check.
 - For each job, that its page in the dashboard shows the URL it must call. See [Jobs](https://github.com/matx64/kiskadee/blob/main/docs/reference.md#jobs). Until the job calls it, Kiskadee can't confirm that it runs.
-- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder. To add a channel, also put its secret in `.env` and run the setup script again instead.
+- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder. To add a channel or a secret for a header, also put the secret in `.env` and run the setup script again instead.
