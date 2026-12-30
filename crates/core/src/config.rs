@@ -77,6 +77,7 @@ pub struct Site {
     pub contains: Option<String>,
     pub timeout: i64,
     pub failures: u32,
+    pub successes: u32,
     pub public: bool,
 }
 
@@ -126,6 +127,7 @@ struct RawSite {
     contains: Option<String>,
     timeout: Option<String>,
     failures: Option<u32>,
+    successes: Option<u32>,
     #[serde(default)]
     public: bool,
 }
@@ -281,6 +283,10 @@ impl RawSite {
         if failures == 0 {
             return Err("failures: use 1 or more".to_owned());
         }
+        let successes = self.successes.unwrap_or(1);
+        if successes == 0 {
+            return Err("successes: use 1 or more".to_owned());
+        }
         Ok(Site {
             name: name(self.name, &self.id)?,
             id: self.id,
@@ -289,6 +295,7 @@ impl RawSite {
             contains: self.contains,
             timeout,
             failures,
+            successes,
             public: self.public,
         })
     }

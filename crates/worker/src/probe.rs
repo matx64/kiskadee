@@ -88,6 +88,7 @@ fn explain(status: u16, response: &Response) -> String {
             Some(location) => format!("returned {status}, a redirect to {location}"),
             None => format!("returned {status}"),
         },
+        526 => format!("returned {status}, the TLS certificate isn't valid"),
         520..=530 => format!("returned {status}, Cloudflare couldn't reach the server"),
         _ => format!("returned {status}"),
     }

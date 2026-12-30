@@ -15,6 +15,7 @@ const wrangler = path.join(here, "node_modules/.bin/wrangler");
 const env = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
 
 const site = { status: 200, headers: {}, body: "all good", delay: 0 };
+const unstable = { status: 200 };
 const outside = { telegramDown: false, telegram: [], email: [], hooks: {} };
 let server, worker, directory, base;
 
@@ -24,6 +25,10 @@ before(async () => {
     if (request.url === "/site") {
       await sleep(site.delay);
       response.writeHead(site.status, site.headers).end(site.body);
+      return;
+    }
+    if (request.url === "/unstable") {
+      response.writeHead(unstable.status).end();
       return;
     }
     response.setHeader("content-type", "application/json");
@@ -103,6 +108,12 @@ public = true
 name = "Website"
 url = "${mock}/site"
 contains = "good"
+[[site]]
+id = "unstable"
+name = "Unstable site"
+url = "${mock}/unstable"
+failures = 1
+successes = 2
 [[job]]
 id = "backup"
 name = "Backup"
@@ -214,7 +225,7 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.equal(await code("/api/test", { method: "POST" }), 401);
   assert.equal(await code("/api/mute?for=1h", { method: "POST" }), 401);
   const status = await (await fetch(`${base}/api/status`, bearer(KEY))).json();
-  const [backup, other, slow] = status.monitors.slice(1).map((job) => job.ping_url);
+  const [backup, other, slow] = status.monitors.slice(2).map((job) => job.ping_url);
 
   const post = { method: "POST", ...bearer(KEY) };
   outside.hooksDown = true;
@@ -263,11 +274,20 @@ test("a monitor reports each outage once on every channel", async () => {
   assert.equal(await code(`${slow}/start`), 200);
   await run(94);
   const { monitors } = await (await fetch(`${base}/api/status`, bearer(KEY))).json();
-  assert.ok(monitors[3].muted_until > monitors[0].muted_until);
+  assert.ok(monitors[4].muted_until > monitors[0].muted_until);
   assert.deepEqual(received(), both("🟢 Website is back up after 3 min"));
   assert.equal(await code("/api/unmute", post), 200);
   await run(95);
   assert.deepEqual(received(), both("🔴 Slow job is down"));
+
+  unstable.status = 503;
+  await run(96);
+  assert.deepEqual(received(), both("🔴 Unstable site is down"));
+  unstable.status = 200;
+  await run(97);
+  assert.deepEqual(received(), nothing);
+  await run(98);
+  assert.deepEqual(received(), both("🟢 Unstable site is back up after 2 min"));
 });
 
 test("only the public status page opens without signing in", async () => {
