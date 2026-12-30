@@ -42,6 +42,8 @@ jobs:
           node-version: 24
       - run: shellcheck setup.sh
       - run: ./scripts/pack.sh
+      - name: Check that the committed versions match Cargo.toml
+        run: git diff --exit-code
       - run: npm ci
         working-directory: e2e
       - run: npm test
