@@ -19,6 +19,7 @@ pub struct Row {
     down: u8,
     since: i64,
     failures: u32,
+    passes: u32,
     first_failed_at: Option<i64>,
     reason: Option<String>,
     notified_at: Option<i64>,
@@ -35,6 +36,7 @@ impl Row {
             down: self.down != 0,
             since: self.since,
             failures: self.failures,
+            passes: self.passes,
             first_failed_at: self.first_failed_at,
             reason: self.reason.clone(),
             notified_at: self.notified_at,
@@ -58,6 +60,7 @@ pub struct Update {
     pub down: bool,
     pub since: i64,
     pub failures: u32,
+    pub passes: u32,
     pub first_failed_at: Option<i64>,
     pub reason: Option<String>,
     pub notified_at: Option<i64>,
@@ -70,6 +73,7 @@ impl Update {
             down: status.down,
             since: status.since,
             failures: status.failures,
+            passes: status.passes,
             first_failed_at: status.first_failed_at,
             reason: status.reason,
             notified_at: status.notified_at,
@@ -279,13 +283,13 @@ impl Store {
         let mut batch = Vec::new();
         if !changes.updates.is_empty() {
             batch.push(self.statement(
-                "INSERT INTO monitors (id, created_at, down, since, failures, first_failed_at, reason, notified_at)
+                "INSERT INTO monitors (id, created_at, down, since, failures, passes, first_failed_at, reason, notified_at)
                  SELECT value ->> 'id', ?2, value ->> 'down', value ->> 'since', value ->> 'failures',
-                        value ->> 'first_failed_at', value ->> 'reason', value ->> 'notified_at'
+                        value ->> 'passes', value ->> 'first_failed_at', value ->> 'reason', value ->> 'notified_at'
                  FROM json_each(?1) WHERE true
                  ON CONFLICT (id) DO UPDATE SET
                    down = excluded.down, since = excluded.since, failures = excluded.failures,
-                   first_failed_at = excluded.first_failed_at, reason = excluded.reason,
+                   passes = excluded.passes, first_failed_at = excluded.first_failed_at, reason = excluded.reason,
                    notified_at = excluded.notified_at",
                 &[json(&changes.updates)?, int(now)],
             )?);

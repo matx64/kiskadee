@@ -51,11 +51,8 @@ Write `kiskadee.toml` yourself and deploy it. See [Set up with a config file](do
 ## Documentation
 
 - [Setup](docs/setup.md): alert channels, custom domain, updating, removing
-- [Configuration](docs/configuration.md): every key in `kiskadee.toml`
-- [Jobs](docs/jobs.md): how a job reports to Kiskadee
-- [Status page and API](docs/status-page-and-api.md)
-- [How it works](docs/how-it-works.md): where it runs, and its limits
-- [Contributing](CONTRIBUTING.md)
+- [Reference](docs/reference.md): every key in `kiskadee.toml`, jobs, status page, API and limits
+- [Development](AGENTS.md): code map, tests and releases
 
 ## License
 

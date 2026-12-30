@@ -1,10 +1,12 @@
 use futures_util::StreamExt;
-use kiskadee_core::config::Site;
+use kiskadee_core::config::{Site, fill_secrets};
 use memchr::memmem;
 use worker::{
-    AbortSignal, ByteStream, CacheMode, Date, Fetch, Headers, Method, Request, RequestInit,
+    AbortSignal, ByteStream, CacheMode, Date, Env, Fetch, Headers, Method, Request, RequestInit,
     RequestRedirect, Response, Result,
 };
+
+use crate::channels::secret;
 
 const MAX_BODY: usize = 1024 * 1024;
 pub const USER_AGENT: &str = concat!(
@@ -18,11 +20,20 @@ pub struct Check {
     pub response: Option<i64>,
 }
 
-pub async fn probe(site: &Site) -> Check {
+pub async fn probe(env: &Env, site: &Site) -> Check {
+    let request = match request(env, site) {
+        Ok(request) => request,
+        Err(reason) => {
+            return Check {
+                result: Err(reason),
+                response: None,
+            };
+        }
+    };
     let milliseconds = u32::try_from(site.timeout * 1000).unwrap_or(u32::MAX);
     let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(milliseconds));
     let started = Date::now().as_millis();
-    let (result, response) = match connect(site, &signal).await {
+    let (result, response) = match Fetch::Request(request).send_with_signal(&signal).await {
         Ok(response) => {
             let elapsed = Date::now().as_millis().saturating_sub(started);
             (verify(site, response).await, Some(elapsed as i64))
@@ -37,12 +48,6 @@ pub async fn probe(site: &Site) -> Check {
         },
         response,
     }
-}
-
-async fn connect(site: &Site, signal: &AbortSignal) -> Result<Response> {
-    Fetch::Request(request(site)?)
-        .send_with_signal(signal)
-        .await
 }
 
 async fn verify(site: &Site, mut response: Response) -> std::result::Result<(), String> {
@@ -71,15 +76,24 @@ async fn verify(site: &Site, mut response: Response) -> std::result::Result<(), 
     }
 }
 
-fn request(site: &Site) -> Result<Request> {
+fn request(env: &Env, site: &Site) -> std::result::Result<Request, String> {
     let headers = Headers::new();
-    headers.set("user-agent", USER_AGENT)?;
+    headers
+        .set("user-agent", USER_AGENT)
+        .map_err(|e| e.to_string())?;
+    for (name, value) in &site.headers {
+        let value = fill_secrets(value, |name| secret(env, name).ok())
+            .map_err(|e| format!("couldn't check: the {name} header {e}"))?;
+        headers
+            .set(name, value.trim())
+            .map_err(|_| format!("couldn't check: the {name} header has a value it can't send"))?;
+    }
     let mut init = RequestInit::new();
     init.with_method(Method::Get)
         .with_headers(headers)
         .with_redirect(RequestRedirect::Manual);
     init.cache = Some(CacheMode::NoStore);
-    Request::new_with_init(site.url.as_str(), &init)
+    Request::new_with_init(site.url.as_str(), &init).map_err(|e| format!("couldn't check: {e}"))
 }
 
 fn explain(status: u16, response: &Response) -> String {
@@ -88,6 +102,7 @@ fn explain(status: u16, response: &Response) -> String {
             Some(location) => format!("returned {status}, a redirect to {location}"),
             None => format!("returned {status}"),
         },
+        526 => format!("returned {status}, the TLS certificate isn't valid"),
         520..=530 => format!("returned {status}, Cloudflare couldn't reach the server"),
         _ => format!("returned {status}"),
     }

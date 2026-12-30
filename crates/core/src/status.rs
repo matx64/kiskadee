@@ -3,6 +3,7 @@ pub struct Status {
     pub down: bool,
     pub since: i64,
     pub failures: u32,
+    pub passes: u32,
     pub first_failed_at: Option<i64>,
     pub reason: Option<String>,
     pub notified_at: Option<i64>,
@@ -21,6 +22,7 @@ impl Status {
             down: false,
             since,
             failures: 0,
+            passes: 0,
             first_failed_at: None,
             reason: None,
             notified_at: None,
@@ -42,6 +44,7 @@ impl Status {
         &self,
         check: Result<(), String>,
         failures_to_alert: u32,
+        successes_to_recover: u32,
         remind_every: Option<i64>,
         muted_until: Option<i64>,
         now: i64,
@@ -49,6 +52,13 @@ impl Status {
         let muted = muted_until.is_some_and(|until| now < until);
         match (self.down, check) {
             (false, Ok(())) => (Self::up(self.since), None),
+            (true, Ok(())) if self.passes + 1 < successes_to_recover => {
+                let next = Self {
+                    passes: self.passes + 1,
+                    ..self.clone()
+                };
+                (next, None)
+            }
             (true, Ok(())) => (
                 Self::up(now),
                 self.notified_at.map(|_| Change::Recovered {
@@ -71,6 +81,7 @@ impl Status {
                     down: true,
                     since,
                     failures,
+                    passes: 0,
                     first_failed_at: Some(since),
                     reason: Some(reason.clone()),
                     notified_at: (!muted).then_some(now),
@@ -79,6 +90,7 @@ impl Status {
             }
             (true, Err(reason)) => {
                 let mut next = Self {
+                    passes: 0,
                     reason: Some(reason.clone()),
                     ..self.clone()
                 };
@@ -135,25 +147,27 @@ mod tests {
                     down_for: 660,
                 }),
             ),
-            (960, fail(), None),
-            (1020, Ok(()), Some(Change::Recovered { down_for: 780 })),
+            (960, Ok(()), None),
+            (1020, fail(), None),
             (1080, Ok(()), None),
+            (1140, Ok(()), Some(Change::Recovered { down_for: 900 })),
+            (1200, Ok(()), None),
         ];
         let mut status = Status::up(0);
         for (now, check, expected) in steps {
-            let (next, change) = status.advance(check, 2, Some(600), None, now);
+            let (next, change) = status.advance(check, 2, 2, Some(600), None, now);
             assert_eq!(change, expected, "at {now}");
             status = next;
         }
-        assert_eq!(status, Status::up(1020));
+        assert_eq!(status, Status::up(1140));
     }
 
     #[test]
     fn a_running_job_settles_its_last_outage() {
         let late = || Err("late".to_owned());
         let up = Status::up(0);
-        let (announced, _) = up.advance(late(), 1, None, None, 100);
-        let (muted, _) = up.advance(late(), 1, None, Some(500), 100);
+        let (announced, _) = up.advance(late(), 1, 1, None, None, 100);
+        let (muted, _) = up.advance(late(), 1, 1, None, Some(500), 100);
         for (name, status, last_ok_at, expected) in [
             ("up", &up, Some(50), None),
             (
@@ -249,10 +263,10 @@ mod tests {
         ] {
             let mut status = Status::up(-200);
             if already_down {
-                (status, _) = status.advance(fail(), 1, None, None, -100);
+                (status, _) = status.advance(fail(), 1, 1, None, None, -100);
             }
             for (now, check, expected) in steps {
-                let (next, change) = status.advance(check, 1, None, Some(muted_until), now);
+                let (next, change) = status.advance(check, 1, 1, None, Some(muted_until), now);
                 assert_eq!(change, expected, "{name}, at {now}");
                 status = next;
             }

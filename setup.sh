@@ -51,6 +51,7 @@ const CHANNELS = {
   },
 };
 const SECRETS = [...Object.values(CHANNELS).map(({ secret }) => secret), "KISKADEE_KEY"];
+const SECRET_IN_HEADER = /\$\{([A-Z][A-Z0-9_]*)\}/g;
 const temporary = process.env.KISKADEE_TEMPORARY;
 
 class Stop extends Error {}
@@ -136,11 +137,65 @@ function enterFolder() {
   return folder;
 }
 
-async function release() {
-  if (process.env.KISKADEE_VERSION) return `v${process.env.KISKADEE_VERSION.replace(/^v/, "")}`;
-  const response = await fetch(`https://github.com/${REPOSITORY}/releases/latest`);
-  const tag = response.url.match(/\/tag\/([^/]+)$/)?.[1];
-  return tag ?? stop("GitHub didn't return the latest release of Kiskadee. Try again.");
+async function request(url, method = "GET") {
+  for (let attempt = 1; ; attempt++) {
+    let response;
+    let problem;
+    try {
+      response = await fetch(url, { method, signal: AbortSignal.timeout(30_000) });
+      const text = await response.text();
+      if (response.ok) return { address: response.url, text };
+      problem = `HTTP ${response.status}`;
+    } catch (error) {
+      problem = error.cause?.message || error.message;
+    }
+    const final = response?.status >= 400 && response.status < 500 && ![408, 429].includes(response.status);
+    if (final || attempt === 4) return { problem };
+    await sleep(1000 * 2 ** (attempt - 1));
+  }
+}
+
+async function download(url, method) {
+  const { text, problem } = await request(url, method);
+  return text ?? stop(`Download failed (${problem}): ${url}`);
+}
+
+async function latest() {
+  const { address } = await request(`https://github.com/${REPOSITORY}/releases/latest`, "HEAD");
+  return address?.match(/\/tag\/v([^/]+)$/)?.[1];
+}
+
+function isNewer(version, than) {
+  const [a, b] = [version, than].map((text) => text.split(".").map((part) => Number.parseInt(part, 10)));
+  const index = a.findIndex((part, position) => part !== b[position]);
+  return index >= 0 && a[index] > b[index];
+}
+
+function wantedVersion() {
+  const wanted = process.env.KISKADEE_VERSION?.replace(/^v/, "");
+  return wanted && wanted !== "latest" ? wanted : latest();
+}
+
+async function update() {
+  const manifest = read("package.json");
+  const [current, installed] = manifest.match(/https:[^"]+\/releases\/download\/v([^/"]+)\/kiskadee-[^"]+/) ?? [];
+  if (!installed) return;
+  const chosen = Boolean(process.env.KISKADEE_VERSION);
+  const version = await wantedVersion();
+  if (!version && chosen) say(`GitHub didn't return the latest release. Kiskadee stays on ${installed}.`);
+  if (!version || version === installed) return;
+  if (!chosen) {
+    if (!isNewer(version, installed)) return;
+    if (!terminal) {
+      say(`Kiskadee ${version} is available. This folder has ${installed}. To update it, set KISKADEE_VERSION=latest.`);
+      return;
+    }
+    if (!confirm(`Kiskadee ${version} is available. This folder has ${installed}. Update it?`)) return;
+  }
+  const url = `https://github.com/${REPOSITORY}/releases/download/v${version}/kiskadee-${version}.tgz`;
+  await download(url, "HEAD");
+  fs.writeFileSync("package.json", manifest.replace(current, () => url));
+  say(`Updating Kiskadee from ${installed} to ${version}.`);
 }
 
 function applyName() {
@@ -166,18 +221,18 @@ function applyName() {
 async function addFiles() {
   const missing = ["package.json", "worker.js", "wrangler.toml"].filter((f) => !fs.existsSync(f));
   if (missing.length > 0) {
-    const tag = await release();
+    const version =
+      (await wantedVersion()) ?? stop("GitHub didn't return the latest release of Kiskadee. Try again.");
     const files = await Promise.all(
       missing.map(async (file) => {
-        const url = `https://raw.githubusercontent.com/${REPOSITORY}/${tag}/example/${file}`;
-        const response = await fetch(url);
-        if (!response.ok) stop(`Download failed with ${response.status}: ${url}`);
-        return [file, await response.text()];
+        const url = `https://raw.githubusercontent.com/${REPOSITORY}/v${version}/example/${file}`;
+        return [file, await download(url)];
       }),
     );
     for (const [file, text] of files) fs.writeFileSync(file, text);
   }
   applyName();
+  if (!missing.includes("package.json")) await update();
   const ignored = read(".gitignore") ?? "";
   const lines = ignored.split(/\r?\n/).map((line) => line.replace(/^\/|\/$/g, ""));
   const add = ["node_modules/", ".wrangler/", ".env", ".dev.vars"].filter(
@@ -187,6 +242,7 @@ async function addFiles() {
     const start = ignored && !ignored.endsWith("\n") ? `${ignored}\n` : ignored;
     fs.writeFileSync(".gitignore", `${start}${add.join("\n")}\n`);
   }
+  say("Installing Kiskadee and Wrangler. This can take a minute.");
   const npm = spawnSync("npm", ["install", "--no-fund", "--no-audit", "--no-progress", "--no-update-notifier", "--loglevel=error"], {
     stdio: ["ignore", "inherit", "inherit"],
   });
@@ -487,17 +543,38 @@ async function askConfig(secrets) {
   fs.writeFileSync("kiskadee.toml", [...sections, ...monitors].join("\n"));
 }
 
+function headerSecrets() {
+  const names = new Set();
+  let table = "";
+  for (const line of (read("kiskadee.toml") ?? "").split(/\r?\n/)) {
+    const text = line.replace(/("(?:\\.|[^"\\])*"|'[^']*')|#.*$/g, (_, quoted) => quoted ?? "");
+    table = text.match(/^\s*\[+\s*([^\]]*?)\s*\]/)?.[1] ?? table;
+    if (table !== "site.headers" && /^\s*(name|url|contains)\s*=/.test(text)) continue;
+    for (const [, name] of text.matchAll(SECRET_IN_HEADER)) names.add(name);
+  }
+  return [...names];
+}
+
 function loadSecrets() {
   const values = parseEnv(read(".env") ?? "");
-  return Object.fromEntries(SECRETS.map((name) => [name, values[name]?.trim() ?? ""]));
+  return Object.fromEntries([...SECRETS, ...headerSecrets()].map((name) => [name, values[name]?.trim() ?? ""]));
+}
+
+function secretLine(name, value) {
+  if (!/["'`#\\\s]/.test(value)) return `${name}=${value}`;
+  const quoted = ["'", "`", '"'].map((quote) => `${name}=${quote}${value}${quote}`);
+  return (
+    quoted.find((line) => parseEnv(line)[name] === value) ??
+    stop(`${name} has a mix of quotes that .env can't store. Use another value.`)
+  );
 }
 
 function saveSecrets(secrets) {
   const current = parseEnv(read(".env") ?? "");
   let text = read(".env") ?? "";
-  for (const name of SECRETS) {
+  for (const name of Object.keys(secrets)) {
     if (!secrets[name] || current[name]?.trim() === secrets[name]) continue;
-    const line = `${name}=${secrets[name]}`;
+    const line = secretLine(name, secrets[name]);
     const existing = new RegExp(`^${name}\\s*=.*$`, "m");
     if (existing.test(text)) text = text.replace(existing, () => line);
     else text += `${text && !text.endsWith("\n") ? "\n" : ""}${line}\n`;
@@ -516,8 +593,13 @@ async function completeSecrets(secrets, deployed) {
         !deployed?.includes(secret),
     )
     .map(([, channel]) => channel);
+  for (const secret of headerSecrets()) {
+    if (!secrets[secret] && !deployed?.includes(secret) && !missing.some((known) => known.secret === secret)) {
+      missing.push({ secret });
+    }
+  }
   if (missing.length > 0 && !terminal) {
-    stop(`Add ${missing.map(({ secret }) => secret).join(" and ")} to ${path.resolve(".env")}, then run this again.`);
+    stop(`Add ${missing.map(({ secret }) => secret).join(", ")} to ${path.resolve(".env")}, then run this again.`);
   }
   for (const [section, { label, secret, url }] of Object.entries(CHANNELS)) {
     const used = new RegExp(`^\\s*\\[${section}\\]`, "m").test(config);

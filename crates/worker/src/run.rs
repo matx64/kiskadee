@@ -47,7 +47,7 @@ async fn check_and_alert(
 ) -> Result<HashMap<String, i64>> {
     let rows = store.monitors().await?;
     let checks: Vec<_> = stream::iter(&config.sites)
-        .map(probe)
+        .map(|site| probe(env, site))
         .buffered(CONNECTIONS)
         .collect()
         .await;
@@ -70,13 +70,19 @@ fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, no
     let mut changes = Changes::default();
     let mut alerts = Vec::new();
     let mut advance =
-        |id: &str, name: &str, url, check: std::result::Result<(), String>, failures| {
+        |id: &str, name: &str, url, check: std::result::Result<(), String>, failures, successes| {
             let check = check.map_err(|reason| shorten(&reason, MAX_REASON));
             let row = rows.get(id);
             let status = row.map_or_else(|| Status::up(now), Row::status);
             let muted_until = row.and_then(|row| row.muted_until);
-            let (next, change) =
-                status.advance(check, failures, config.remind_every, muted_until, now);
+            let (next, change) = status.advance(
+                check,
+                failures,
+                successes,
+                config.remind_every,
+                muted_until,
+                now,
+            );
             match (status.down, next.down) {
                 (false, true) => changes.opened.push(Incident {
                     id: id.to_owned(),
@@ -99,7 +105,14 @@ fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, no
 
     for (site, check) in config.sites.iter().zip(checks) {
         let url = Some(site.url.to_string());
-        advance(&site.id, &site.name, url, check.result, site.failures);
+        advance(
+            &site.id,
+            &site.name,
+            url,
+            check.result,
+            site.failures,
+            site.successes,
+        );
     }
     for job in &config.jobs {
         let pings = rows.get(&job.id).map_or_else(
@@ -114,7 +127,7 @@ fn evaluate(config: &Config, rows: &HashMap<String, Row>, checks: Vec<Check>, no
             status.check_while_running(pings.last_ok_at)
         };
         if let Some(check) = job.rules.check(&pings, now).or_else(while_running) {
-            advance(&job.id, &job.name, None, check, 1);
+            advance(&job.id, &job.name, None, check, 1, 1);
         }
     }
 
