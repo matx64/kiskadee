@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, Env, Result};
 
-use crate::overview::STALE_RUN;
+use crate::overview::{STALE_RUN, now as wall_clock};
 
 const DELIVERIES_PER_CHANNEL: i64 = 4;
 const DELIVERIES_PER_RUN: i64 = 8;
@@ -171,8 +171,12 @@ impl Store {
             .statement(
                 "UPDATE runs SET lease_until = ?1
                  WHERE id = 1 AND lease_until <= ?2
-                   AND (coalesce(finished_at, 0) < ?2 OR finished_at > ?2 + ?3) RETURNING id",
-                &[int(lease_until), int(now), int(STALE_RUN)],
+                   AND (coalesce(finished_at, 0) < ?2 OR finished_at > ?3) RETURNING id",
+                &[
+                    int(lease_until),
+                    int(now),
+                    int(now.max(wall_clock()) + STALE_RUN),
+                ],
             )?
             .first::<i64>(Some("id"))
             .await?;
@@ -367,7 +371,8 @@ impl Store {
              ) AS position FROM outbox
              WHERE NOT EXISTS (
                SELECT 1 FROM outbox AS older
-               WHERE older.channel = outbox.channel AND older.id <= outbox.id AND older.next_attempt_at > ?1
+               WHERE older.channel = outbox.channel AND older.id <= outbox.id
+                 AND older.next_attempt_at > ?1 AND older.next_attempt_at <= ?4
              )
              AND position < ?2
              ORDER BY position, id
@@ -376,6 +381,7 @@ impl Store {
                 int(now),
                 int(DELIVERIES_PER_CHANNEL),
                 int(DELIVERIES_PER_RUN),
+                int(now + MAX_RETRY_DELAY),
             ],
         )?
         .all()
