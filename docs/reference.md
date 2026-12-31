@@ -10,7 +10,7 @@
 
 ## Configuration
 
-Kiskadee reads `kiskadee.toml`. Run `npm run deploy` after each change. A mistake in the file stops the deploy, and the error says where it is.
+Kiskadee reads `kiskadee.toml`. After each change, run `npm run deploy` on Cloudflare, or [restart it](setup.md#run-on-your-own-server) on your own server. A mistake in the file stops the deploy or the start, and the error says where it is.
 
 ```toml
 timezone = "America/Sao_Paulo"
@@ -47,7 +47,7 @@ These keys go at the top of the file, before the first `[section]`.
 | `timezone` | `"UTC"` | Used for the times in messages and for `cron`. |
 | `remind_every` | `"6h"` | How often to repeat an alert while something is down. Use `false` to turn reminders off. |
 | `domains` | none | Domains to watch for expiry, as you registered them, without a subdomain. See [Domain expiry](#domain-expiry). |
-| `max_sites` | `40` | The deploy fails above this number of sites. See [Limits](#limits). |
+| `max_sites` | `40` | Kiskadee refuses a file with more sites than this. See [Limits](#limits). |
 
 ### Channels
 
@@ -86,7 +86,7 @@ url = "https://api.example.com/health"
 headers = { Authorization = "Bearer ${API_TOKEN}" }
 ```
 
-Kiskadee replaces `${API_TOKEN}` with the Worker secret of that name, so the token stays out of this file. Choose any name in capitals, put its value in `.env`, and run the setup script again. See [Change the setup](setup.md#change-the-setup). Without the secret, the check fails and the alert names what is missing.
+Kiskadee replaces `${API_TOKEN}` with the secret of that name, so the token stays out of this file. Choose any name in capitals, put its value in `.env`, and run the setup script again, or restart Kiskadee on your own server. See [Change the setup](setup.md#change-the-setup). Without the secret, the check fails and the alert names what is missing.
 
 You can write a value that isn't secret as it is. Everyone who can read `kiskadee.toml` can read it. The `Host` header can't be changed, and `${KISKADEE_KEY}` isn't allowed because it opens your dashboard.
 
@@ -121,7 +121,7 @@ When a job fails, the first 250 characters of a `POST` body go in the alert. Thi
 
 ```sh
 ./backup.sh
-curl -fsS -m 10 --retry 3 "$PING_URL/$?"
+curl -fsS -m 10 --retry 3 --retry-connrefused "$PING_URL/$?"
 ```
 
 Anyone with a ping URL can report for that job, so treat it as a secret. It gives no access to other jobs or to the API.
@@ -161,7 +161,7 @@ url = "https://example.com"
 public = true
 ```
 
-The `title` is optional, and `"Status"` by default. The deploy fails if the section is there and no monitor is public, or the other way around.
+The `title` is optional, and `"Status"` by default. Kiskadee refuses the file if the section is there and no monitor is public, or the other way around.
 
 The page shows the name, the state and 30 days of uptime of each public monitor. It doesn't show URLs or failure reasons, and it can be up to a minute old. Without `[status_page]`, `/status` returns 404.
 
@@ -186,8 +186,16 @@ curl -fsS -X POST -H "Authorization: Bearer $KISKADEE_KEY" "https://<your dashbo
 
 ## Limits
 
+### On Cloudflare
+
 Kiskadee is one Cloudflare Worker with a D1 database. Each run makes one request per site, one per message, and then at least two when it looks up a domain. The Cloudflare free plan allows 50 outgoing requests per run, and Kiskadee sends at most 8 messages in one run, so the default limit is 40 sites. On a paid plan you can raise `max_sites`.
 
 A run needs more CPU time than the 10 ms that the free plan gives a Worker. Kiskadee does its work in one Durable Object, which gets 30 seconds. The Worker only forwards requests to it.
 
-Checks come from Cloudflare's network, and Kiskadee doesn't choose the location.
+Checks come from Cloudflare's network, and Kiskadee doesn't choose the location. It can't check sites inside your own network.
+
+### On your own server
+
+Kiskadee is one Node.js process with an SQLite file. The limits of Cloudflare don't apply, so raise `max_sites` if you have more than 40 sites. Kiskadee checks 6 sites at a time, so many slow sites can make a run longer than a minute. The next run then waits for the following minute.
+
+Checks come from your server, so they can reach sites inside your network. Run only one Kiskadee for each data folder. A second one refuses to start.

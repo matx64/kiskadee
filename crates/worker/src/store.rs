@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, Env, Result};
 
+use crate::overview::STALE_RUN;
+
 const DELIVERIES_PER_CHANNEL: i64 = 4;
 const DELIVERIES_PER_RUN: i64 = 8;
 const RETRY_FOR: i64 = 24 * 3600;
@@ -168,8 +170,9 @@ impl Store {
         let started = self
             .statement(
                 "UPDATE runs SET lease_until = ?1
-                 WHERE id = 1 AND lease_until <= ?2 AND coalesce(finished_at, 0) < ?2 RETURNING id",
-                &[int(lease_until), int(now)],
+                 WHERE id = 1 AND lease_until <= ?2
+                   AND (coalesce(finished_at, 0) < ?2 OR finished_at > ?2 + ?3) RETURNING id",
+                &[int(lease_until), int(now), int(STALE_RUN)],
             )?
             .first::<i64>(Some("id"))
             .await?;
