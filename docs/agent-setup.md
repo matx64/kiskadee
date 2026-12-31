@@ -111,19 +111,17 @@ It downloads the other files, creates the database, deploys and sends a test ale
 
 ### Own server
 
-In the folder with `kiskadee.toml`, download `compose.yaml`, fill in the key if it's empty, and start Kiskadee:
+In the folder with `kiskadee.toml`:
 
 ```sh
-curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/example.tar.gz | tar -xz compose.yaml
-sed -i "s/^KISKADEE_KEY=$/KISKADEE_KEY=$(openssl rand -hex 32)/" .env
-docker compose up -d
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | KISKADEE_NONINTERACTIVE=1 KISKADEE_TARGET=docker bash
 ```
 
-The dashboard URL is `http://<server>:8787`. If it doesn't answer, read `docker compose logs`. Then send the test alert in the next step. If the server is on the internet, tell the user to add HTTPS and close the port, and link to [HTTPS](https://github.com/matx64/kiskadee/blob/main/docs/setup.md#https).
+It downloads `compose.yaml`, fills in the key, starts Kiskadee and sends a test alert. The dashboard URL is `http://<server>:8787`. If the server is on the internet, tell the user to add HTTPS and close the port, and link to [HTTPS](https://github.com/matx64/kiskadee/blob/main/docs/setup.md#https).
 
 ## 7. Check it
 
-- Ask the user if the test alert arrived. On the user's own server, or if the script couldn't send it, send one with this command:
+- Ask the user if the test alert arrived. If the script couldn't send it, send one with this command:
 
   ```sh
   KISKADEE_URL=<dashboard URL> node --env-file=.env -e 'fetch(`${process.env.KISKADEE_URL}/api/test`, { method: "POST", headers: { authorization: `Bearer ${process.env.KISKADEE_KEY}` } }).then((r) => r.text()).then(console.log)'
@@ -143,4 +141,4 @@ The dashboard URL is `http://<server>:8787`. If it doesn't answer, read `docker 
 - The dashboard URL. They sign in with `KISKADEE_KEY` from `.env` and should keep a copy of it in a password manager.
 - What you monitor, and anything that is down or that you couldn't check.
 - For each job, that its page in the dashboard shows the URL it must call. See [Jobs](https://github.com/matx64/kiskadee/blob/main/docs/reference.md#jobs). Until the job calls it, Kiskadee can't confirm that it runs.
-- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder. To add a channel or a secret for a header, also put the secret in `.env` and run the setup script again instead. On their own server, edit either file and run `docker compose up -d --force-recreate`.
+- To change something later: edit `kiskadee.toml` and run `npm run deploy` in the folder. To add a channel or a secret for a header, also put the secret in `.env` and run the setup script again instead. On their own server, edit either file and run `docker compose up -d --force-recreate` in the folder.

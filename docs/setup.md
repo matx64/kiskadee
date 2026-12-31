@@ -10,7 +10,7 @@ For Cloudflare, you need a [Cloudflare account](https://dash.cloudflare.com/sign
 curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | bash
 ```
 
-The script creates a `kiskadee` folder, signs you in to Cloudflare, asks for your channels, sites and jobs, deploys, and sends a test alert. It ends with the address of your dashboard and the key to sign in.
+The script asks where to run Kiskadee. Choose Cloudflare. It creates a `kiskadee` folder, signs you in to Cloudflare, asks for your channels, sites and jobs, deploys, and sends a test alert. It ends with the address of your dashboard and the key to sign in.
 
 If it stops halfway, fix what it reports and run it again. It keeps the files it already wrote, and it doesn't replace a Worker or a database that another folder created.
 
@@ -39,7 +39,7 @@ You can keep the folder in a private Git repository. Store a copy of `KISKADEE_K
 
 3. Put the secret of each channel you use in `.env`. The sections below say how to get it. Add any secret you use in [request headers](reference.md#request-headers) too. Leave `KISKADEE_KEY` empty and the script generates it.
 
-4. Run the script in the same folder. It asks nothing that the files already answer.
+4. Run the script in the same folder and choose Cloudflare. It asks nothing that the files already answer.
 
    ```sh
    curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | bash
@@ -137,7 +137,8 @@ If you have more than one Cloudflare account, also set `CLOUDFLARE_ACCOUNT_ID`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `KISKADEE_NAME` | `kiskadee` | The name of the Worker and the database. Use another name for a second install. |
+| `KISKADEE_TARGET` | asks | Where to run Kiskadee: `cloudflare`, `docker` or `node`. When the script can't ask, a new folder uses `cloudflare`, but a folder with the files of the example needs this variable. |
+| `KISKADEE_NAME` | `kiskadee` | The name of the Worker and the database on Cloudflare. Use another name for a second install. |
 | `KISKADEE_NONINTERACTIVE` | unset | Set it to `1` to never ask a question. The script stops if something is missing, and it doesn't print the key. |
 | `KISKADEE_VERSION` | the latest release in a new folder | The version to install, such as `0.2.1` or `latest`. In a folder that has another version, the script changes to this one without asking. |
 
@@ -178,7 +179,23 @@ Kiskadee also runs on any 64-bit x86 or ARM machine, such as a VPS, a home serve
 
 Run it on a different machine from the ones it checks. If its own machine or network stops, it can't alert you. To cover that, have another monitor request `/health`, as described in the [API](reference.md#api).
 
-### With Docker
+### Set up your server with the script
+
+You need [Docker](https://docs.docker.com/engine/install/) with Compose, or [Node.js](https://nodejs.org) 24.15 or later. Run this on the server and choose Docker or Node.js:
+
+```sh
+curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | bash
+```
+
+The script creates a `kiskadee` folder, asks for your channels, sites and jobs, and sends a test alert. It ends with the address of your dashboard and the key to sign in.
+
+With Docker, Kiskadee is then running. With Node.js on Linux, the script writes a systemd service and shows the two commands that start it. They need `sudo`, so the script doesn't run them.
+
+After you add a channel to `kiskadee.toml`, run the script again in the folder. It asks for the missing secret.
+
+### Set up your server with a config file
+
+#### With Docker
 
 1. Get the files and create the key.
 
@@ -200,7 +217,7 @@ Run it on a different machine from the ones it checks. If its own machine or net
 
 5. Open `http://<your server>:8787`, sign in with the `KISKADEE_KEY` from `.env`, and send a test alert from the Alerts page.
 
-If the page doesn't open, `docker compose logs` says why. You can delete `wrangler.toml`, `worker.js` and `package.json`. Only Cloudflare and the setup without Docker use them.
+If the page doesn't open, `docker compose logs` says why. Delete `wrangler.toml`, `worker.js` and `package.json`. Only Cloudflare and the setup without Docker use them, and without them the setup script knows that this folder uses Docker.
 
 Inside the container, `localhost` is the container itself. To check a site on the same machine, use the address of that machine in `url`.
 
@@ -210,7 +227,7 @@ To change something, edit `kiskadee.toml` or `.env`, then run:
 docker compose up -d --force-recreate
 ```
 
-### Without Docker
+#### Without Docker
 
 You need [Node.js](https://nodejs.org) 24.15 or later. Follow steps 1 to 3 above, then run:
 
@@ -271,8 +288,10 @@ These go in `.env`. With Docker, change the port in `compose.yaml` instead.
 | Back up | `docker compose stop`, then `docker compose cp kiskadee:/kiskadee/data backup`, then `docker compose start` | Stop Kiskadee and copy the `data` folder |
 | Remove, with all history | `docker compose down -v` | Stop Kiskadee and delete the folder |
 
+To update, you can also run the setup script again in the folder. With Node.js, restart Kiskadee after it.
+
 Keep a copy of `kiskadee.toml` and `.env` too. The ping URLs of your jobs depend on `KISKADEE_KEY`.
 
 ### Move between Cloudflare and your own server
 
-Use the same `kiskadee.toml` and the same `KISKADEE_KEY` in the new place. The history doesn't move. The address in the ping URLs changes, so update your jobs. Remove the old install once the new one works, or you get every alert twice.
+Copy `kiskadee.toml` and `.env` to a new folder and run the setup script there. Keep the same `KISKADEE_KEY`. The history doesn't move. The address in the ping URLs changes, so update your jobs. Remove the old install once the new one works, or you get every alert twice.

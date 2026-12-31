@@ -15,7 +15,7 @@ What matters most, in order:
 - `npm`: the package users install. `index.js` has the Durable Object, `node.js` and `server.js` run the Worker on the user's own server, `migrations` the D1 schema, `assets` the styles and fonts. `npm/build` is generated.
 - `example`: the files of a new install, on Cloudflare or on a server.
 - `Dockerfile`: the image of the server, with the files of `npm`.
-- `setup.sh`: the setup and update script, a Node.js program inside a shell script.
+- `setup.sh`: the setup and update script for Cloudflare and servers, a Node.js program inside a shell script. Without Node.js, it asks the questions inside the Docker image. The shell part starts Docker Compose.
 - `e2e`: tests that run the package in `wrangler dev` and in the server, against fake outside services.
 
 ## Traps
@@ -50,7 +50,7 @@ To use the Worker by hand, copy `example` to a folder outside the repository, se
 
 To use the server by hand, run `node npm/server.js <folder>` with Node.js 24.15 or later. The folder needs a `kiskadee.toml` and a `.env`.
 
-To try `setup.sh`, set `HOME` and `XDG_CONFIG_HOME` to an empty folder and unset `CLOUDFLARE_API_TOKEN`. With a real login, the script deploys to that account.
+To try `setup.sh`, set `HOME` and `XDG_CONFIG_HOME` to an empty folder and unset `CLOUDFLARE_API_TOKEN`. With a real login, the script deploys to that account. For a server, build the image first with `docker build -t ghcr.io/matx64/kiskadee .`.
 
 ## Tests
 

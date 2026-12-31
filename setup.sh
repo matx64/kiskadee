@@ -4,29 +4,142 @@
 main() {
   set -euo pipefail
 
-  if ! command -v node >/dev/null || ! command -v npm >/dev/null; then
-    echo "Kiskadee's setup needs Node.js 22.19 or later. Install it from https://nodejs.org, then run this again." >&2
-    exit 1
-  fi
-
+  image=ghcr.io/matx64/kiskadee:latest
   temporary=$(mktemp -d)
   trap 'rm -rf "$temporary"; { stty echo </dev/tty; } 2>/dev/null || true' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
   program > "$temporary/setup.mjs"
-  KISKADEE_TEMPORARY="$temporary" node "$temporary/setup.mjs" "$@"
+  export KISKADEE_TEMPORARY="$temporary"
+
+  if has_node; then
+    node "$temporary/setup.mjs" "$@"
+  elif docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    ask_in_docker "$@"
+  else
+    echo "Kiskadee's setup needs Node.js 22.19 or later, or Docker with Compose." >&2
+    echo "Install Node.js from https://nodejs.org or Docker from https://docs.docker.com/engine/install/, then run this again." >&2
+    echo "If you have Docker, check that \`docker info\` and \`docker compose version\` work for your user." >&2
+    exit 1
+  fi
+
+  if [ -f "$temporary/docker-folder" ]; then
+    start_docker "$(cat "$temporary/docker-folder")"
+  fi
+}
+
+has_node() {
+  command -v npm >/dev/null && node -e '
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    process.exit(major > 22 || (major === 22 && minor >= 19) ? 0 : 1);
+  ' 2>/dev/null
+}
+
+has_terminal() {
+  [ -z "${KISKADEE_NONINTERACTIVE:-}" ] && { : </dev/tty; } 2>/dev/null
+}
+
+ask_in_docker() {
+  local folder=$PWD zone options
+  if [ $# -gt 0 ]; then
+    mkdir -p -- "$1"
+    folder=$(cd -- "$1" && pwd)
+    set -- "$folder"
+  fi
+  if [ "$folder" = / ]; then
+    echo "Kiskadee can't be set up in /. Run this in another folder." >&2
+    exit 1
+  fi
+  zone=${TZ:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p' || true)}
+  options=(--rm --init -v "$folder:$folder" -w "$folder" -v "$temporary:$temporary" -e "TZ=${zone:-UTC}")
+  options+=(-e KISKADEE_IN_DOCKER=1 -e KISKADEE_TEMPORARY -e KISKADEE_TARGET -e KISKADEE_VERSION -e KISKADEE_NONINTERACTIVE)
+  if [[ $(docker info --format '{{.SecurityOptions}}') == *rootless* ]]; then
+    options+=(--user 0:0)
+  else
+    options+=(--user "$(id -u):$(id -g)")
+  fi
+  if ! docker run "${options[@]}" "$image" test -f "$temporary/setup.mjs" </dev/null; then
+    echo "Docker didn't run Kiskadee's image, or can't read $temporary." >&2
+    echo "If the image is fine, set TMPDIR to a folder that Docker can read, such as one in your home folder, then run this again." >&2
+    exit 1
+  fi
+  if has_terminal; then
+    docker run -it "${options[@]}" "$image" node "$temporary/setup.mjs" "$@" </dev/tty
+  else
+    docker run "${options[@]}" "$image" node "$temporary/setup.mjs" "$@" </dev/null
+  fi
+}
+
+start_docker() {
+  local container project volume other unfinished=.setup-unfinished address first="" show="" ready=""
+  cd -- "$1"
+  container=$(docker compose ps -aq kiskadee)
+  project=$(docker compose config | sed -n 's/^name: //p' | tr -d "\"'")
+  volume=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.volume=data)
+  if [ -n "$container" ]; then
+    other=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$container")
+    if [ -d "$other" ] && [ "$(cd -- "$other" && pwd -P)" != "$(pwd -P)" ]; then
+      echo "Docker already runs a Kiskadee from $other, and that folder has the same name. Nothing was started." >&2
+      echo "To update that install, run this in its folder. For a second one, rename $1 and run this again." >&2
+      exit 1
+    fi
+  elif [ -z "$volume" ]; then
+    touch "$unfinished"
+  fi
+  if [ -f "$temporary/docker-key" ]; then
+    if [ -n "$container$volume" ]; then
+      echo "Kiskadee already has data in Docker, but .env has no KISKADEE_KEY. A new key would change the ping URL of every job." >&2
+      echo "Put the old key in $1/.env, then run this again." >&2
+      if [ -n "$container" ]; then
+        echo "To see the old key, run \`docker compose exec kiskadee printenv KISKADEE_KEY\` in that folder." >&2
+      else
+        echo "The data is in the Docker volume $volume. If it's from another install, rename $1 and run this again." >&2
+      fi
+      exit 1
+    fi
+    cat "$temporary/docker-key" >> .env
+  fi
+  if [ -f "$temporary/docker-pull" ]; then docker compose pull kiskadee; fi
+  docker compose up -d --force-recreate kiskadee
+
+  for _ in {1..30}; do
+    if docker compose exec -T kiskadee node -e '
+      fetch("http://127.0.0.1:8787/offline").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1));
+    ' </dev/null >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 1
+  done
+  if [ -z "$ready" ]; then
+    echo "Kiskadee didn't start. Its last messages:" >&2
+    docker compose logs --no-log-prefix --tail 5 kiskadee >&2
+    echo "Fix the error, then run this again in $1." >&2
+    exit 1
+  fi
+
+  address=$(docker compose port kiskadee 8787 2>/dev/null || true)
+  if [ -f "$unfinished" ]; then first=1; fi
+  if [ -t 1 ] && has_terminal; then show=1; fi
+  docker compose exec -T -e KISKADEE_FINISH="$1" -e KISKADEE_ADDRESS="$address" \
+    -e KISKADEE_FIRST="$first" -e KISKADEE_SHOW_KEY="$show" \
+    kiskadee node --input-type=module - < "$temporary/setup.mjs"
+  rm -f "$unfinished"
 }
 
 program() {
   cat <<'JS'
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv } from "node:util";
 
 const REPOSITORY = "matx64/kiskadee";
+const IMAGE = `ghcr.io/${REPOSITORY}`;
+const DOCS = `https://github.com/${REPOSITORY}/blob/main/docs/setup.md`;
 const NO_DATABASE = "00000000-0000-0000-0000-000000000000";
 const CHANNELS = {
   telegram: { label: "Telegram", secret: "TELEGRAM_BOT_TOKEN" },
@@ -50,9 +163,15 @@ const CHANNELS = {
     url: /^https?:\/\/[^\s"'`#]+$/,
   },
 };
+const TARGETS = {
+  cloudflare: { label: "Cloudflare, free and recommended", files: ["package.json", "worker.js", "wrangler.toml"] },
+  docker: { label: "This machine, with Docker", files: ["compose.yaml"] },
+  node: { label: "This machine, with Node.js", files: ["package.json"] },
+};
 const SECRETS = [...Object.values(CHANNELS).map(({ secret }) => secret), "KISKADEE_KEY"];
 const SECRET_IN_HEADER = /\$\{([A-Z][A-Z0-9_]*)\}/g;
 const temporary = process.env.KISKADEE_TEMPORARY;
+let target;
 
 class Stop extends Error {}
 const stop = (message) => {
@@ -108,16 +227,11 @@ function wranglerOrStop(args, what) {
   return result.out;
 }
 
-function checkNode() {
-  const [major, minor] = process.versions.node.split(".").map(Number);
-  if (major < 22 || (major === 22 && minor < 19)) {
-    stop(`Kiskadee's setup needs Node.js 22.19 or later. This is ${process.versions.node}.`);
-  }
-}
-
 const isKiskadee = (folder) =>
   fs.existsSync(path.join(folder, "kiskadee.toml")) ||
-  (read(path.join(folder, "worker.js")) ?? "").includes('from "kiskadee"');
+  (read(path.join(folder, "worker.js")) ?? "").includes('from "kiskadee"') ||
+  (read(path.join(folder, "package.json")) ?? "").includes(`${REPOSITORY}/releases/download/`) ||
+  (read(path.join(folder, "compose.yaml")) ?? "").includes(IMAGE);
 
 function enterFolder() {
   const folder = path.resolve(process.argv[2] ?? (isKiskadee(".") ? "." : "kiskadee"));
@@ -131,10 +245,68 @@ function enterFolder() {
     stop(
       `There is no terminal to ask questions in, and ${folder} has no kiskadee.toml.\n` +
         "Write kiskadee.toml and .env there, then run this again: " +
-        `https://github.com/${REPOSITORY}/blob/main/docs/setup.md`,
+        DOCS,
     );
   }
   return folder;
+}
+
+function installedTarget() {
+  const settings = read("wrangler.toml");
+  if (settings && !settings.includes(NO_DATABASE)) return "cloudflare";
+  if (fs.existsSync("data/kiskadee.db")) return "node";
+  if (settings) return null;
+  if (read("compose.yaml")?.includes(IMAGE)) return "docker";
+  if (fs.existsSync("worker.js")) return null;
+  return read("package.json")?.includes(`${REPOSITORY}/releases/download/`) ? "node" : null;
+}
+
+function askTarget() {
+  if (!terminal) {
+    if (!read("compose.yaml")?.includes(IMAGE)) return "cloudflare";
+    stop(`This folder has files for Cloudflare and for Docker. Set KISKADEE_TARGET to ${Object.keys(TARGETS).join(", ")}.`);
+  }
+  const names = Object.keys(TARGETS);
+  say("Where should Kiskadee run?");
+  names.forEach((name, index) => say(`  ${index + 1}. ${TARGETS[name].label}`));
+  say("On this machine, it can't alert you when the machine itself stops.");
+  for (;;) {
+    const name = names[Number(ask("Number:")) - 1];
+    if (name) return name;
+  }
+}
+
+function chooseTarget() {
+  const wanted = process.env.KISKADEE_TARGET;
+  if (wanted && !Object.hasOwn(TARGETS, wanted)) {
+    stop(`KISKADEE_TARGET: use ${Object.keys(TARGETS).join(", ")}.`);
+  }
+  const installed = installedTarget();
+  if (wanted && installed && wanted !== installed) {
+    stop(`${process.cwd()} already holds an install for ${installed}. For ${wanted}, use another folder.`);
+  }
+  target = wanted || installed || askTarget();
+  const inDocker = Boolean(process.env.KISKADEE_IN_DOCKER);
+  if (target === "cloudflare" && inDocker) {
+    stop("To set up Cloudflare, install Node.js 22.19 or later from https://nodejs.org, then run this again.");
+  }
+  if (target === "node") {
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    if (inDocker || major < 24 || (major === 24 && minor < 15)) {
+      stop("To run Kiskadee without Docker, install Node.js 24.15 or later from https://nodejs.org, then run this again.");
+    }
+  }
+  if (target === "docker" && !inDocker) {
+    for (const args of [["compose", "version"], ["info"]]) {
+      const { status, stderr } = spawnSync("docker", args, { encoding: "utf8" });
+      if (status !== 0) {
+        stop(
+          `\`docker ${args.join(" ")}\` doesn't work for your user. ` +
+            `Install or fix Docker, then run this again: https://docs.docker.com/engine/install/\n${stderr?.trim() ?? ""}`,
+        );
+      }
+    }
+  }
 }
 
 async function request(url, method = "GET") {
@@ -218,8 +390,20 @@ function applyName() {
   );
 }
 
+async function chooseImage(isNew) {
+  const compose = read("compose.yaml");
+  const chosen = process.env.KISKADEE_VERSION;
+  if (chosen) {
+    const tag = chosen === "latest" ? chosen : `v${await wantedVersion()}`;
+    fs.writeFileSync("compose.yaml", compose.replace(/(ghcr\.io\/matx64\/kiskadee):[\w.-]+/, `$1:${tag}`));
+  } else if (!isNew && !(compose.includes(`${IMAGE}:latest`) && terminal && confirm("Update Kiskadee to the latest version?"))) {
+    return;
+  }
+  fs.writeFileSync(path.join(temporary, "docker-pull"), "");
+}
+
 async function addFiles() {
-  const missing = ["package.json", "worker.js", "wrangler.toml"].filter((f) => !fs.existsSync(f));
+  const missing = TARGETS[target].files.filter((f) => !fs.existsSync(f));
   if (missing.length > 0) {
     const version =
       (await wantedVersion()) ?? stop("GitHub didn't return the latest release of Kiskadee. Try again.");
@@ -229,21 +413,25 @@ async function addFiles() {
         return [file, await download(url)];
       }),
     );
+    if (target === "docker") saveSecrets(loadSecrets(), { requote: true });
     for (const [file, text] of files) fs.writeFileSync(file, text);
   }
-  applyName();
-  if (!missing.includes("package.json")) await update();
+  if (target === "cloudflare") applyName();
+  if (target === "docker") await chooseImage(missing.length > 0 || !loadSecrets().KISKADEE_KEY);
+  else if (!missing.includes("package.json")) await update();
   const ignored = read(".gitignore") ?? "";
   const lines = ignored.split(/\r?\n/).map((line) => line.replace(/^\/|\/$/g, ""));
-  const add = ["node_modules/", ".wrangler/", ".env", ".dev.vars"].filter(
+  const add = ["node_modules/", ".wrangler/", ".env", ".dev.vars", "data/"].filter(
     (entry) => !lines.includes(entry.replace(/\/$/, "")),
   );
   if (add.length > 0) {
     const start = ignored && !ignored.endsWith("\n") ? `${ignored}\n` : ignored;
     fs.writeFileSync(".gitignore", `${start}${add.join("\n")}\n`);
   }
-  say("Installing Kiskadee and Wrangler. This can take a minute.");
-  const npm = spawnSync("npm", ["install", "--no-fund", "--no-audit", "--no-progress", "--no-update-notifier", "--loglevel=error"], {
+  if (target === "docker") return;
+  const server = target === "node";
+  say(`Installing Kiskadee${server ? "" : " and Wrangler"}. This can take a minute.`);
+  const npm = spawnSync("npm", ["install", ...(server ? ["--omit=dev"] : []), "--no-fund", "--no-audit", "--no-progress", "--no-update-notifier", "--loglevel=error"], {
     stdio: ["ignore", "inherit", "inherit"],
   });
   if (npm.status !== 0) stop("npm install failed.");
@@ -441,6 +629,10 @@ async function checkSite(text) {
     say("Use an http or https URL without a username or password.");
     return null;
   }
+  if (target === "docker" && /^(localhost|127\..*|\[::1\])$/.test(url.hostname)) {
+    say("Inside Docker, that address is Kiskadee's own container. Use the network address of this machine.");
+    return null;
+  }
   for (let hops = 0; hops < 5; hops++) {
     let response;
     try {
@@ -561,23 +753,28 @@ function loadSecrets() {
 }
 
 function secretLine(name, value) {
-  if (!/["'`#\\\s]/.test(value)) return `${name}=${value}`;
-  const quoted = ["'", "`", '"'].map((quote) => `${name}=${quote}${value}${quote}`);
+  if (!/["'`#$\\\s]/.test(value)) return `${name}=${value}`;
+  const quotes = target === "docker" ? ["'", ...(/[$\\]/.test(value) ? [] : ['"'])] : ["'", "`", '"'];
+  const quoted = quotes.map((quote) => `${name}=${quote}${value}${quote}`);
   return (
     quoted.find((line) => parseEnv(line)[name] === value) ??
     stop(`${name} has a mix of quotes that .env can't store. Use another value.`)
   );
 }
 
-function saveSecrets(secrets) {
+function saveSecrets(secrets, { requote = false } = {}) {
   const current = parseEnv(read(".env") ?? "");
   let text = read(".env") ?? "";
   for (const name of Object.keys(secrets)) {
-    if (!secrets[name] || current[name]?.trim() === secrets[name]) continue;
+    if (!secrets[name]) continue;
+    if (!requote && current[name]?.trim() === secrets[name]) continue;
     const line = secretLine(name, secrets[name]);
     const existing = new RegExp(`^${name}\\s*=.*$`, "m");
     if (existing.test(text)) text = text.replace(existing, () => line);
     else text += `${text && !text.endsWith("\n") ? "\n" : ""}${line}\n`;
+  }
+  if (target === "docker" && !secrets.KISKADEE_KEY) {
+    text = text.replace(/^KISKADEE_KEY\s*=.*\n?/m, "").replace(/([^\n])$/, "$1\n");
   }
   fs.writeFileSync(".env", text, { mode: 0o600 });
   fs.chmodSync(".env", 0o600);
@@ -620,7 +817,15 @@ async function completeSecrets(secrets, deployed) {
     stop("KISKADEE_KEY needs at least 32 characters. Leave it empty in .env to generate one.");
   }
   if (!secrets.KISKADEE_KEY && !deployed?.includes("KISKADEE_KEY")) {
-    secrets.KISKADEE_KEY = randomBytes(32).toString("hex");
+    if (target === "node" && fs.existsSync("data/kiskadee.db")) {
+      stop(
+        "Kiskadee already has data here, but .env has no KISKADEE_KEY. A new key would change the ping URL of every job.\n" +
+          `Put the old key in ${path.resolve(".env")}, then run this again.`,
+      );
+    }
+    const key = randomBytes(32).toString("hex");
+    if (target === "docker") fs.writeFileSync(path.join(temporary, "docker-key"), `KISKADEE_KEY=${key}\n`, { mode: 0o600 });
+    else secrets.KISKADEE_KEY = key;
   }
   saveSecrets(secrets);
 }
@@ -691,11 +896,136 @@ async function sendTest(url, key) {
   return true;
 }
 
+async function tryServer(key) {
+  const server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "node_modules/kiskadee/server.js"], {
+    env: { ...process.env, HOST: "127.0.0.1", KISKADEE_KEY: key },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const exited = new Promise((resolve) => server.once("close", resolve));
+  let output = "";
+  const port = new Promise((resolve) => {
+    const collect = (chunk) => {
+      output += chunk;
+      const started = output.match(/running on port (\d+)/)?.[1];
+      if (started) resolve(started);
+    };
+    server.stdout.on("data", collect);
+    server.stderr.on("data", collect);
+  });
+  try {
+    const started = await Promise.race([port, exited.then(() => null)]);
+    if (!started) stop(`Kiskadee didn't start:\n${output.trim()}\nFix the error, then run this again in the same folder.`);
+    await sendTest(`http://127.0.0.1:${started}`, key);
+    return started;
+  } finally {
+    server.kill();
+    await exited;
+  }
+}
+
+function findService(folder) {
+  const real = (file) => (file && fs.existsSync(file) ? fs.realpathSync(file) : file);
+  const id = identifier(path.basename(folder), new Set());
+  const base = id.startsWith("kiskadee") ? id : `kiskadee-${id}`;
+  for (let n = 1; ; n++) {
+    const service = n === 1 ? base : `${base}-${n}`;
+    const unit = read(`/etc/systemd/system/${service}.service`);
+    if (unit === null) return { service, installed: false };
+    const directory = unit.match(/^WorkingDirectory=(.*)$/m)?.[1].replaceAll("%%", "%");
+    if (real(directory) === real(folder)) return { service, installed: true };
+  }
+}
+
+function writeService(folder, file) {
+  const escape = (text) => text.replaceAll("%", "%%");
+  const quote = (text) => escape(JSON.stringify(text)).replaceAll("$", "$$$$");
+  fs.writeFileSync(
+    file,
+    `[Unit]
+Description=Kiskadee
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=${os.userInfo().username}
+WorkingDirectory=${escape(folder)}
+ExecStart=${quote(process.execPath)} --disable-warning=ExperimentalWarning node_modules/kiskadee/server.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+`,
+  );
+}
+
+function sayServerDone({ first, address, key }) {
+  const port = address.split(":").at(-1);
+  const local = address.startsWith("127.0.0.1:");
+  if (port) say(`Dashboard: http://${local ? address : `<address of this machine>:${port}`}`);
+  if (first) {
+    say(`Key: ${key ?? "KISKADEE_KEY in .env"}`);
+    say("Keep a copy of the key. The ping URLs of your jobs depend on it.");
+    say(`If this machine is on the internet, add HTTPS: ${DOCS}#https`);
+  }
+  if (/^\s*\[\[job\]\]/m.test(read("kiskadee.toml"))) {
+    say("The page of each job shows the URL it must call.");
+  }
+}
+
+async function finishDocker(folder) {
+  const { KISKADEE_KEY: key, KISKADEE_ADDRESS: address, KISKADEE_FIRST: first, KISKADEE_SHOW_KEY: show } = process.env;
+  if (first) await sendTest("http://127.0.0.1:8787", key);
+  step("Done");
+  sayServerDone({ first, address, key: show ? key : undefined });
+  say(`After you edit kiskadee.toml or .env, run \`docker compose up -d --force-recreate\` in ${folder}.`);
+}
+
+async function finishNode(folder, key) {
+  const unfinished = ".setup-unfinished";
+  if (!fs.existsSync("data/kiskadee.db")) fs.writeFileSync(unfinished, "");
+  const first = fs.existsSync(unfinished);
+  const { service, installed } = findService(folder);
+  const port = first ? await tryServer(key) : null;
+  if (installed) {
+    step("One step left");
+    say(`Restart Kiskadee to use the changes: sudo systemctl restart ${service}`);
+  } else if (fs.existsSync("/run/systemd/system")) {
+    const file = path.join(folder, `${service}.service`);
+    if (!fs.existsSync(file)) writeService(folder, file);
+    step("One step left");
+    say("To start Kiskadee now and after each restart of this machine, run:");
+    say(`  sudo cp ${JSON.stringify(file)} /etc/systemd/system/`);
+    say(`  sudo systemctl enable --now ${service}`);
+    if (!first) say("If you already start it another way, restart it to use the changes.");
+  } else {
+    step("One step left");
+    say(`${first ? "Start" : "Restart"} Kiskadee with \`npm start\` in ${folder} and keep it running.`);
+  }
+  if (!first) return;
+  const host = process.env.HOST || parseEnv(read(".env")).HOST || "";
+  say();
+  sayServerDone({ first, address: `${host}:${port}`, key: terminal && process.stdout.isTTY ? key : undefined });
+  say("After you edit kiskadee.toml or .env, restart Kiskadee.");
+  fs.rmSync(unfinished, { force: true });
+}
+
+async function setUpServer(folder) {
+  const secrets = loadSecrets();
+  if (!fs.existsSync("kiskadee.toml")) await askConfig(secrets);
+  await completeSecrets(secrets, null);
+  if (target === "node") return finishNode(folder, secrets.KISKADEE_KEY);
+  fs.chmodSync("kiskadee.toml", 0o644);
+  fs.writeFileSync(path.join(temporary, "docker-folder"), folder);
+}
+
 async function run() {
-  checkNode();
+  if (process.env.KISKADEE_FINISH) return finishDocker(process.env.KISKADEE_FINISH);
   const folder = enterFolder();
   step(`Setting up Kiskadee in ${folder}`);
+  chooseTarget();
   await addFiles();
+  if (target !== "cloudflare") return setUpServer(folder);
   signIn();
 
   const name = setting("name");

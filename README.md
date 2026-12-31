@@ -35,41 +35,24 @@ Kiskadee tells you when a site goes down or a scheduled job doesn't run. We reco
 
 Both use the same `kiskadee.toml`, so you can change your mind later.
 
-### Cloudflare
+Choose one way:
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and [Node.js](https://nodejs.org) 22.19 or later. Choose one way:
-
-**Script.** It asks what to monitor and where to send alerts, then deploys.
+**Script.** It asks where to run Kiskadee, what to monitor and where to send alerts, then starts it.
 
 ```sh
 curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/setup.sh | bash
 ```
 
-**AI agent.** Paste this into an agent that can run commands on your computer. It can also set up your own server.
+- **For Cloudflare,** you need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and [Node.js](https://nodejs.org) 22.19 or later.
+- **For your own server,** run it on that server. You need [Docker](https://docs.docker.com/engine/install/) with Compose, or Node.js 24.15 or later, on a 64-bit x86 or ARM machine. See [Run on your own server](docs/setup.md#run-on-your-own-server) for HTTPS and updates.
+
+**AI agent.** Paste this into an agent that can run commands on your computer or server.
 
 ```text
 Set up Kiskadee for me. Follow https://raw.githubusercontent.com/matx64/kiskadee/main/docs/agent-setup.md
 ```
 
-**Config file.** Write `kiskadee.toml` yourself and deploy it. See [Set up with a config file](docs/setup.md#set-up-with-a-config-file).
-
-### Your own server
-
-You need [Docker](https://docs.docker.com/engine/install/) with Compose, on a 64-bit x86 or ARM machine.
-
-```sh
-mkdir kiskadee && cd kiskadee
-curl -fsSL https://github.com/matx64/kiskadee/releases/latest/download/example.tar.gz | tar -xz
-(umask 077 && sed "s/^KISKADEE_KEY=.*/KISKADEE_KEY=$(openssl rand -hex 32)/" .env.example > .env)
-```
-
-Edit `kiskadee.toml`, put the secrets of your channels in `.env`, and start it:
-
-```sh
-docker compose up -d
-```
-
-Open `http://<your server>:8787` and sign in with `KISKADEE_KEY` from `.env`. See [Run on your own server](docs/setup.md#run-on-your-own-server) for HTTPS, updates, and running it without Docker.
+**Config file.** Write `kiskadee.toml` yourself, for [Cloudflare](docs/setup.md#set-up-with-a-config-file) or [your own server](docs/setup.md#set-up-your-server-with-a-config-file).
 
 ## Documentation
 
