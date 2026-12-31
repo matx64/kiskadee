@@ -1,6 +1,6 @@
 {
   "name": "kiskadee",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Uptime and cron job monitor for Cloudflare Workers or your own server",
   "license": "MIT",
   "repository": {
