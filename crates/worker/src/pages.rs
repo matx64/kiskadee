@@ -37,7 +37,7 @@ pub async fn handle(mut req: Request, env: &Env, segments: &[&str]) -> Result<Re
     let Some(key) = Key::load(env) else {
         return html(views::missing_key(), 500);
     };
-    let signed_in = session::is_valid(&req, &key, now())?;
+    let signed_in = session::is_valid(&req, env, &key, now())?;
     match (&method, segments) {
         (Method::Get, ["login"]) if signed_in => return redirect("/", None),
         (Method::Get, ["login"]) => return html(views::login(false), 200),
@@ -46,13 +46,13 @@ pub async fn handle(mut req: Request, env: &Env, segments: &[&str]) -> Result<Re
             let correct = form_urlencoded::parse(&body)
                 .any(|(name, value)| name == "key" && key.matches(value.trim()));
             return if correct {
-                redirect("/", Some(&session::start(&key, now())))
+                redirect("/", Some(&session::start(&req, env, &key, now())?))
             } else {
                 html(views::login(true), 401)
             };
         }
         (Method::Post, ["logout"]) => {
-            let cookie = signed_in.then(session::end);
+            let cookie = signed_in.then(|| session::end(&req, env)).transpose()?;
             return redirect("/login", cookie.as_deref());
         }
         _ => {}

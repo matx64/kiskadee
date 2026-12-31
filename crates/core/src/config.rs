@@ -190,7 +190,7 @@ impl RawConfig {
         let max_sites = self.max_sites.unwrap_or(DEFAULT_MAX_SITES);
         if self.site.len() > max_sites {
             return Err(format!(
-                "{} sites is over the limit of {max_sites}. It keeps runs inside the Cloudflare free plan. On a paid plan, raise `max_sites`",
+                "{} sites is over the limit of {max_sites}. It keeps runs inside the Cloudflare free plan. On a paid plan or your own server, raise `max_sites`",
                 self.site.len()
             ));
         }
@@ -380,7 +380,7 @@ fn check_header(name: &str, value: &str) -> Result<(), String> {
         return Err("is not a header name".to_owned());
     }
     if name.eq_ignore_ascii_case("host") {
-        return Err("can't be changed. Cloudflare takes it from the url".to_owned());
+        return Err("can't be changed. Kiskadee takes it from the url".to_owned());
     }
     if !value.bytes().all(|b| (b' '..=b'~').contains(&b)) {
         return Err("has a character that a header can't send".to_owned());

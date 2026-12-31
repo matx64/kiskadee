@@ -1,0 +1,14 @@
+services:
+  kiskadee:
+    image: ghcr.io/matx64/kiskadee:latest
+    restart: unless-stopped
+    stop_grace_period: 90s
+    ports:
+      - "8787:8787"
+    env_file: .env
+    volumes:
+      - ./kiskadee.toml:/kiskadee/kiskadee.toml:ro
+      - data:/kiskadee/data
+
+volumes:
+  data:

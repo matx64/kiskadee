@@ -1,7 +1,7 @@
 {
   "name": "kiskadee",
   "version": "0.3.0",
-  "description": "Uptime and cron job monitor that runs on Cloudflare Workers",
+  "description": "Uptime and cron job monitor for Cloudflare Workers or your own server",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,9 +14,14 @@
       "default": "./index.js"
     }
   },
+  "bin": {
+    "kiskadee": "server.js"
+  },
   "files": [
     "index.js",
     "index.d.ts",
+    "node.js",
+    "server.js",
     "build",
     "assets",
     "migrations",

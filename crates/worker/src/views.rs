@@ -224,7 +224,7 @@ fn stalled(overview: &Overview, pending: &[Pending]) -> Html {
         @if overview.stopped() {
             p.kk-panel.app-notice role="alert" {
                 span.kk-status data-status="down" { "Checks stopped" }
-                " The last run was " (ago(overview.last_run, overview.now)) ". Look at the Worker logs in Cloudflare."
+                " The last run was " (ago(overview.last_run, overview.now)) ". Look at the logs of Kiskadee."
             }
         }
         @if failed > 0 {

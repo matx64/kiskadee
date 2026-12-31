@@ -146,7 +146,8 @@ impl Overview {
     }
 
     pub fn stopped(&self) -> bool {
-        self.last_run.is_some_and(|at| self.now - at > STALE_RUN)
+        self.last_run
+            .is_some_and(|at| (self.now - at).abs() > STALE_RUN)
     }
 
     pub fn down(&self) -> Vec<&Monitor> {

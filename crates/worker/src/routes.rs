@@ -60,7 +60,7 @@ async fn health(env: &Env) -> Result<Response> {
     let now = now();
     match store.last_run().await? {
         None => return Response::error("Waiting for the first run", 503),
-        Some(run) if now - run.finished_at > STALE_RUN => {
+        Some(run) if (now - run.finished_at).abs() > STALE_RUN => {
             return Response::error("Checks stopped running", 503);
         }
         Some(_) => {}

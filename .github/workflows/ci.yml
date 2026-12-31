@@ -44,6 +44,7 @@ jobs:
       - run: ./scripts/pack.sh
       - name: Check that the committed versions match Cargo.toml
         run: git diff --exit-code
+      - run: docker build .
       - run: npm ci
         working-directory: e2e
       - run: npm test
